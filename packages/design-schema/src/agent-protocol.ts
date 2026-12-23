@@ -47,3 +47,44 @@ export const agentTurnResponseSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 export type AgentTurnResponse = z.infer<typeof agentTurnResponseSchema>;
+
+/**
+ * Validation agent (§11.5): explains deterministic findings and proposes fixes. It never
+ * decides a result: the request carries findings the geometry checks already produced.
+ */
+export const explainRequestSchema = z.object({
+  projectName: z.string(),
+  revisionNumber: z.number().int().positive(),
+  status: z.string(),
+  findings: z
+    .array(
+      z.object({
+        check: z.string(),
+        severity: z.enum(["error", "warning", "info"]),
+        message: z.string().max(2000),
+      }),
+    )
+    .max(80),
+  /** Flat parameter values (mm) of the revision, for concrete fix proposals. */
+  parameters: z.record(z.string(), z.number()),
+});
+export type ExplainRequest = z.infer<typeof explainRequestSchema>;
+
+export const explainResponseSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("explanation"),
+    summary: z.string().max(2000),
+    items: z
+      .array(
+        z.object({
+          check: z.string().max(80),
+          explanation: z.string().max(1500),
+          proposedFix: z.string().max(1500),
+        }),
+      )
+      .max(40),
+    model: z.string().max(120),
+  }),
+  z.object({ kind: z.literal("error"), code: z.string().max(64), message: z.string().max(2000) }),
+]);
+export type ExplainResponse = z.infer<typeof explainResponseSchema>;

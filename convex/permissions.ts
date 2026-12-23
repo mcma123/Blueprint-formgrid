@@ -19,7 +19,8 @@ export type AppErrorCode =
   | "INVALID_INPUT"
   | "INVALID_STATE"
   | "NOT_CONFIGURED"
-  | "FORBIDDEN";
+  | "FORBIDDEN"
+  | "NO_CHANGE";
 
 export function appError(
   code: AppErrorCode,
@@ -49,7 +50,9 @@ export async function requireProject(
 }
 
 /** For ids that hang off a project (jobs, revisions, artifacts): load, then check the project. */
-export async function requireProjectChild<T extends "designJobs" | "designRevisions" | "artifacts">(
+export async function requireProjectChild<
+  T extends "designJobs" | "designRevisions" | "artifacts" | "proposedChanges",
+>(
   ctx: QueryCtx,
   id: Id<T>,
 ): Promise<{ user: Doc<"users">; project: Doc<"projects">; doc: Doc<T> }> {

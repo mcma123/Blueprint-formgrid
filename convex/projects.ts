@@ -158,7 +158,8 @@ export const remove = mutation({
       .query("artifacts")
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
       .collect()) {
-      keys.push(a.storageKey);
+      // A restored revision shares its files with the revision it restores: purge each once.
+      if (!keys.includes(a.storageKey)) keys.push(a.storageKey);
       await ctx.db.delete(a._id);
     }
     const revisions = await ctx.db
@@ -173,6 +174,12 @@ export const remove = mutation({
         await ctx.db.delete(rep._id);
       }
       await ctx.db.delete(r._id);
+    }
+    for (const p of await ctx.db
+      .query("proposedChanges")
+      .withIndex("by_project_status", (q) => q.eq("projectId", projectId))
+      .collect()) {
+      await ctx.db.delete(p._id);
     }
     for (const t of ["designJobs", "designSpecifications", "designDocuments"] as const) {
       const rows =

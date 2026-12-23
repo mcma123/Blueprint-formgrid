@@ -1,12 +1,15 @@
 import {
+  diffSpecifications,
   hasBlockingQuestions,
   parseDesignSpecification,
   resolveMechanicalComponents,
   type DesignSpecification,
+  type SpecDiff,
 } from "@formgrid/design-schema";
 import { idempotencyKey, MAX_JOB_ATTEMPTS } from "@formgrid/shared";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { appError } from "../permissions";
 
 export type SpecCheck = { ok: true; spec: DesignSpecification } | { ok: false; issues: string[] };
 
@@ -26,9 +29,79 @@ export function checkSpecification(input: unknown): SpecCheck {
   return { ok: true, spec: parsed.spec };
 }
 
+export type ChangeSummary = Doc<"proposedChanges">["change"];
+
+export function summarize(diff: SpecDiff): ChangeSummary {
+  return {
+    typeChanged: diff.typeChanged,
+    fromType: diff.fromType,
+    toType: diff.toType,
+    changes: diff.all.map((c) => ({
+      key: c.key,
+      group: c.group,
+      ...(c.from !== undefined ? { from: c.from } : {}),
+      ...(c.to !== undefined ? { to: c.to } : {}),
+    })),
+    addedGroups: diff.addedGroups,
+    removedGroups: diff.removedGroups,
+    materialChanged: diff.materialChanged,
+  };
+}
+
+/** The specification behind a revision (validated JSON as stored). */
+export async function revisionSpec(
+  ctx: QueryCtx,
+  revisionId: Id<"designRevisions">,
+): Promise<DesignSpecification | null> {
+  const rev = await ctx.db.get(revisionId);
+  const spec = rev ? await ctx.db.get(rev.specificationId) : null;
+  const parsed = spec ? parseDesignSpecification(spec.spec) : null;
+  return parsed?.ok ? parsed.spec : null;
+}
+
+export type BuildPlan =
+  | { kind: "create" }
+  | { kind: "modify"; parent: Id<"designRevisions">; change: ChangeSummary }
+  | { kind: "rebuild"; parent: Id<"designRevisions">; change?: ChangeSummary; reason: string };
+
+/**
+ * How a spec reaches the engine (§12): against the project's current revision it is a
+ * modification of that model when the part type is unchanged, otherwise an explicit rebuild
+ * (still a child revision in the history). A spec identical to the current one is refused.
+ */
+export async function planBuild(
+  ctx: QueryCtx,
+  project: Doc<"projects">,
+  spec: DesignSpecification,
+): Promise<BuildPlan> {
+  if (!project.currentRevisionId) return { kind: "create" };
+  const parentSpec = await revisionSpec(ctx, project.currentRevisionId);
+  if (!parentSpec) {
+    return {
+      kind: "rebuild",
+      parent: project.currentRevisionId,
+      reason: "the current revision's specification is not readable",
+    };
+  }
+  const d = diffSpecifications(parentSpec, spec);
+  if (!d.ok) return { kind: "rebuild", parent: project.currentRevisionId, reason: d.reason };
+  if (d.diff.empty) {
+    throw appError("NO_CHANGE", "this specification is identical to the current revision");
+  }
+  if (d.diff.typeChanged) {
+    return {
+      kind: "rebuild",
+      parent: project.currentRevisionId,
+      change: summarize(d.diff),
+      reason: `the part type changes from ${d.diff.fromType} to ${d.diff.toType}`,
+    };
+  }
+  return { kind: "modify", parent: project.currentRevisionId, change: summarize(d.diff) };
+}
+
 /**
  * Store a validated spec and queue a CAD job for it, once (idempotency key over project,
- * parent revision and spec). A repeated request returns the existing job.
+ * parent revision, job type and spec). A repeated request returns the existing job.
  */
 export async function enqueueBuild(
   ctx: MutationCtx,
@@ -42,11 +115,15 @@ export async function enqueueBuild(
   jobId: Id<"designJobs">;
   specificationId: Id<"designSpecifications">;
   deduplicated: boolean;
+  plan: BuildPlan["kind"];
 }> {
   const { project, spec } = args;
+  const plan = await planBuild(ctx, project, spec);
+  const type = plan.kind === "modify" ? "cad_modify" : "cad_generate";
   const key = await idempotencyKey({
     projectId: project._id,
     parent: project.currentRevisionId ?? null,
+    type,
     spec,
   });
   const existing = await ctx.db
@@ -56,7 +133,13 @@ export async function enqueueBuild(
     )
     .collect();
   const live = existing.find((j) => j.status !== "failed" && j.status !== "cancelled");
-  if (live) return { jobId: live._id, specificationId: live.specificationId, deduplicated: true };
+  if (live)
+    return {
+      jobId: live._id,
+      specificationId: live.specificationId,
+      deduplicated: true,
+      plan: plan.kind,
+    };
 
   const now = Date.now();
   const specificationId = await ctx.db.insert("designSpecifications", {
@@ -67,10 +150,16 @@ export async function enqueueBuild(
     ...(args.messageId ? { messageId: args.messageId } : {}),
     createdAt: now,
   });
+  const what =
+    plan.kind === "create"
+      ? "build"
+      : plan.kind === "modify"
+        ? "modification of the current revision"
+        : `rebuild (${plan.reason})`;
   const jobId = await ctx.db.insert("designJobs", {
     projectId: project._id,
     ownerId: project.ownerId,
-    type: "cad_generate",
+    type,
     status: "queued",
     stage: "queued",
     progress: 0,
@@ -79,13 +168,16 @@ export async function enqueueBuild(
     maxAttempts: MAX_JOB_ATTEMPTS,
     idempotencyKey: key,
     specificationId,
-    ...(project.currentRevisionId ? { parentRevisionId: project.currentRevisionId } : {}),
+    ...(plan.kind !== "create" ? { parentRevisionId: plan.parent } : {}),
+    ...(plan.kind !== "create" && plan.change ? { change: plan.change } : {}),
     ...(args.messageId ? { messageId: args.messageId } : {}),
     cancelRequested: false,
     meshQuality: project.meshQuality ?? "standard",
-    log: [{ at: now, stage: "queued", message: `queued from ${args.source} specification` }],
+    log: [
+      { at: now, stage: "queued", message: `queued ${what} from ${args.source} specification` },
+    ],
     createdAt: now,
   });
   await ctx.db.patch(project._id, { status: "generating", currentJobId: jobId, updatedAt: now });
-  return { jobId, specificationId, deduplicated: false };
+  return { jobId, specificationId, deduplicated: false, plan: plan.kind };
 }

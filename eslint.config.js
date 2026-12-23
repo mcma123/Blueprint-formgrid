@@ -13,6 +13,8 @@ export default tseslint.config(
       ".vendor/**",
       "convex/_generated/**",
       "**/.venv/**",
+      "**/.spike/**",
+      "**/.test-work/**",
     ],
   },
   js.configs.recommended,

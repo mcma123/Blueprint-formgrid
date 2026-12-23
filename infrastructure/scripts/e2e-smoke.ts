@@ -97,8 +97,9 @@ const size = rev.measured.bboxMax.map((v, i) => +(v - rev.measured.bboxMin[i]!).
 check(JSON.stringify(size) === "[100,75,35]", "measured bounding box", size.join(" × ") + " mm");
 const kinds = rev.artifacts.map((a) => a.kind).sort();
 check(
-  JSON.stringify(kinds) === '["glb","native","step"]',
-  "AC5 native .sc + GLB + STEP stored",
+  JSON.stringify(kinds) ===
+    '["drawing_dxf","drawing_pdf","drawing_svg","drawing_svg_blueprint","glb","native","step","stl"]',
+  "AC5 native .sc + GLB + STEP + STL + engine drawing (SVG, PDF, DXF) stored",
   kinds.join(", "),
 );
 
@@ -126,6 +127,106 @@ for (const kind of ["native", "glb", "step"] as const) {
   tampered.searchParams.set("exp", String(Number(tampered.searchParams.get("exp")) + 3600));
   check((await fetch(tampered)).status === 403, `signed URL for ${kind} cannot be extended`);
 }
+
+// ───────────── Phase 2: modify in place, measure, revise, restore (AC7–AC11) ─────────────
+async function waitJob(id: Id<"designJobs">) {
+  const start = Date.now();
+  let j = await alice.query(api.designJobs.get, { jobId: id });
+  while (!["completed", "failed", "cancelled"].includes(j.status) && Date.now() - start < 240_000) {
+    await new Promise((r) => setTimeout(r, 500));
+    j = await alice.query(api.designJobs.get, { jobId: id });
+  }
+  return j;
+}
+const sizeOf = (r: { measured: { bboxMin: number[]; bboxMax: number[] } }) =>
+  r.measured.bboxMax.map((v, i) => +(v - r.measured.bboxMin[i]!).toFixed(3));
+
+// AC7: a dimensional change, typed in centimetres, against revision 1.
+const edit = await alice.mutation(api.specifications.modifyParameters, {
+  projectId,
+  baseRevisionId: rev._id,
+  edits: [{ key: "length", value: 13, unit: "cm" }],
+});
+check(edit.plan === "modify", "AC7 dimensional change accepted as a modification", edit.plan);
+const job2 = await waitJob(edit.jobId);
+check(
+  job2.status === "completed" && job2.type === "cad_modify",
+  "AC8 modify job completed",
+  `${job2.type} ${job2.status}`,
+);
+const rev2 = await alice.query(api.revisions.get, { revisionId: job2.revisionId! });
+check(
+  JSON.stringify((rev2.operations ?? []).map((o) => o.command)) === '["open","set_parameter"]',
+  "AC8 the existing model was modified (opened, one parameter set; no rebuild)",
+  (rev2.operations ?? []).map((o) => o.command).join(" → "),
+);
+check(
+  JSON.stringify(sizeOf(rev2)) === "[130,75,35]" && rev2.validationStatus === "geometry_validated",
+  "AC9 new dimensions measured by the engine",
+  `${sizeOf(rev2).join(" × ")} mm, ${rev2.validation?.findings.filter((f) => f.severity !== "info").length ?? "?"} non-passing checks`,
+);
+check(
+  rev2.number === 2 && rev2.isCurrent && rev2.parentNumber === 1,
+  "AC10 revision 2 created from revision 1 and made current",
+);
+const pdf = rev2.artifacts.find((a) => a.kind === "drawing_pdf")!;
+const pdfRes = await fetch(
+  (await alice.action(api.artifacts.downloadUrl, { artifactId: pdf._id })).url,
+);
+const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
+check(
+  pdfRes.ok &&
+    pdfBuf.subarray(0, 5).toString() === "%PDF-" &&
+    createHash("sha256").update(pdfBuf).digest("hex") === pdf.sha256,
+  "drawing of revision 2 regenerated and downloadable (PDF)",
+  `${pdfBuf.byteLength} B`,
+);
+
+// Remove a whole feature group (the vents) as a modification.
+const edit3 = await alice.mutation(api.specifications.modifyParameters, {
+  projectId,
+  baseRevisionId: rev2._id,
+  edits: [
+    { key: "ventSlotCount", value: null },
+    { key: "ventSlotWidth", value: null },
+    { key: "ventSlotHeight", value: null },
+  ],
+});
+const job3 = await waitJob(edit3.jobId);
+const rev3 = await alice.query(api.revisions.get, { revisionId: job3.revisionId! });
+check(
+  rev3.validationStatus === "geometry_validated" &&
+    (rev3.operations ?? []).some((o) => o.command === "timeline.delete") &&
+    !(rev3.features ?? []).some((f) => f.group === "vents"),
+  "feature group removed in place (timeline.delete), re-validated",
+  `${rev3.features?.length} features left`,
+);
+
+// AC11: restore revision 1 as revision 4; same files and measurements.
+const restored = await alice.mutation(api.revisions.restore, { revisionId: rev._id });
+const rev4 = await alice.query(api.revisions.get, { revisionId: restored.revisionId });
+const shas = (r: typeof rev) =>
+  r.artifacts
+    .map((a) => `${a.kind}:${a.sha256}`)
+    .sort()
+    .join();
+check(
+  rev4.number === 4 && rev4.isCurrent && rev4.restoredFromNumber === 1 && shas(rev4) === shas(rev),
+  "AC11 revision 1 restored as revision 4 (identical files)",
+  sizeOf(rev4).join(" × ") + " mm",
+);
+const edit5 = await alice.mutation(api.specifications.modifyParameters, {
+  projectId,
+  baseRevisionId: rev4._id,
+  edits: [{ key: "width", value: 80 }],
+});
+const job5 = await waitJob(edit5.jobId);
+const rev5 = await alice.query(api.revisions.get, { revisionId: job5.revisionId! });
+check(
+  rev5.parentNumber === 4 && JSON.stringify(sizeOf(rev5)) === "[100,80,35]",
+  "the next change starts from the restored state",
+  sizeOf(rev5).join(" × ") + " mm",
+);
 
 // AC14: another user cannot see or fetch any of it.
 check(

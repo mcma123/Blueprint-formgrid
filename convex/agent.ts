@@ -3,6 +3,7 @@ import { agentTurnResponseSchema, type AgentTurnRequest } from "@formgrid/design
 import { internal } from "./_generated/api";
 import { env, internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { checkSpecification, enqueueBuild } from "./lib/build";
+import { createProposal } from "./proposals";
 
 /**
  * Agent turn (§12): the backend asks the agent service (apps/agent, Mastra) for a
@@ -152,6 +153,44 @@ export const applyTurn = internalMutation({
           });
           return;
         }
+        const assumptions = check.spec.assumptions.map((a) => a.text);
+        // With a model already built, a change is proposed against it and waits for the
+        // user (§12: modify the existing revision; §5.3 pending changes).
+        if (project.currentRevisionId) {
+          try {
+            const proposalId = await createProposal(ctx, {
+              project,
+              spec: check.spec,
+              summary: r.summary,
+              source: "agent",
+              messageId: replyId,
+            });
+            await ctx.db.patch(replyId, {
+              status: "complete",
+              content: r.summary,
+              proposalId,
+              assumptions,
+            });
+          } catch (e) {
+            const data = (e as { data?: { code?: string; message?: string } }).data;
+            await ctx.db.patch(replyId, {
+              status: data?.code === "NO_CHANGE" ? "complete" : "error",
+              content:
+                data?.code === "NO_CHANGE"
+                  ? `${r.summary}\n\nThat matches the current revision exactly, so there is nothing to change.`
+                  : r.summary,
+              ...(data?.code === "NO_CHANGE"
+                ? {}
+                : {
+                    error: {
+                      code: data?.code ?? "PROPOSAL_FAILED",
+                      message: data?.message ?? String(e),
+                    },
+                  }),
+            });
+          }
+          return;
+        }
         const { jobId, specificationId } = await enqueueBuild(ctx, {
           project,
           spec: check.spec,
@@ -163,7 +202,7 @@ export const applyTurn = internalMutation({
           content: r.summary,
           specificationId,
           jobId,
-          assumptions: check.spec.assumptions.map((a) => a.text),
+          assumptions,
         });
         return;
       }

@@ -6,3 +6,4 @@ export * from "./units.js";
 export * from "./spec.js";
 export * from "./mechanical.js";
 export * from "./agent-protocol.js";
+export * from "./edit.js";

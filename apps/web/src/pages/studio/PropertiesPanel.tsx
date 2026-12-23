@@ -1,11 +1,19 @@
 import { useState } from "react";
-import { CheckCircle2, Download, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, XCircle } from "lucide-react";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import { bytes } from "../../lib/format";
 import { errorText } from "../../lib/errors";
 import { cn } from "../../lib/cn";
 import type { RevisionDetail, StoredSpec } from "./types";
 import { useDownloader } from "./useDownload";
+import { FILE_LABEL } from "./HistoryView";
+import {
+  GROUP_LABEL,
+  OPERATION_LABEL,
+  PARAM_LABEL,
+  validationLabel,
+  validationTone,
+} from "./labels";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -25,12 +33,7 @@ function Row({ k, v, mono = true }: { k: string; v: React.ReactNode; mono?: bool
   );
 }
 
-const KIND_LABEL: Record<string, string> = {
-  native: "Native design (.sc)",
-  step: "STEP",
-  glb: "GLB mesh",
-  stl: "STL mesh",
-};
+const KIND_LABEL = FILE_LABEL;
 
 /** Right panel (§5.3): selection, measured dimensions, parameters, material, validation, files. */
 export function PropertiesPanel({
@@ -54,7 +57,14 @@ export function PropertiesPanel({
   const component = spec?.components?.[0];
   const size = revision.measured.bboxMax.map((v, i) => v - (revision.measured.bboxMin[i] ?? 0));
   const findings = revision.validation?.findings ?? [];
-  const validated = revision.validationStatus === "geometry_validated";
+  const status = revision.validationStatus;
+  const StatusIcon =
+    status === "geometry_validated"
+      ? CheckCircle2
+      : status === "validation_failed"
+        ? XCircle
+        : AlertTriangle;
+  const ins = revision.inspection;
   return (
     <div className="text-[13px]">
       <Section title="Selection">
@@ -65,7 +75,10 @@ export function PropertiesPanel({
             v={component ? `${component.name ?? component.id} · ${component.type}` : "—"}
             mono={false}
           />
-          <Row k="Revision" v={`#${revision.number} · ${revision.operation}`} />
+          <Row
+            k="Revision"
+            v={`#${revision.number} · ${OPERATION_LABEL[revision.operation] ?? revision.operation}${revision.isCurrent ? "" : " · not current"}`}
+          />
         </dl>
       </Section>
       <Section title="Dimensions (measured by engine)">
@@ -80,7 +93,7 @@ export function PropertiesPanel({
       <Section title="Geometry parameters">
         <dl>
           {revision.parameters.map((p) => (
-            <Row key={p.name} k={p.key} v={`${p.valueMm} mm`} />
+            <Row key={p.name} k={PARAM_LABEL[p.key] ?? p.key} v={`${+p.valueMm.toFixed(4)} mm`} />
           ))}
         </dl>
       </Section>
@@ -90,13 +103,16 @@ export function PropertiesPanel({
           <li className="pl-4">
             ▾ {component?.name ?? component?.id ?? "part"} ({component?.type ?? "?"})
           </li>
-          {revision.commands
-            .filter((c) => !c.command.startsWith("parameters."))
-            .map((c, i) => (
-              <li key={i} className="pl-8 text-[var(--ws-muted)]">
-                ├ {c.command.replace("solid.", "")}
-              </li>
-            ))}
+          {(revision.features?.length
+            ? revision.features.map((f) => `${f.name} · ${GROUP_LABEL[f.group] ?? f.group}`)
+            : revision.commands
+                .filter((c) => !c.command.startsWith("parameters."))
+                .map((c) => c.command.replace("solid.", ""))
+          ).map((label, i) => (
+            <li key={i} className="pl-8 text-[var(--ws-muted)]">
+              ├ {label}
+            </li>
+          ))}
         </ul>
       </Section>
       <Section title="Design constraints">
@@ -113,37 +129,68 @@ export function PropertiesPanel({
           </p>
         )}
       </Section>
-      <Section title="Material">
-        <p className="text-[12px] text-[var(--ws-muted)]">
-          Not specified. Mass is not estimated without a material.
-        </p>
+      <Section title="Material and mass (engine)">
+        {ins?.massG !== undefined ? (
+          <dl>
+            <Row k="Material" v={ins.material ?? "—"} mono={false} />
+            <Row k="Density" v={`${ins.densityGPerCm3} g/cm³`} />
+            <Row k="Mass" v={`${ins.massG.toFixed(3)} g`} />
+          </dl>
+        ) : (
+          <p className="text-[12px] text-[var(--ws-muted)]">
+            No library material specified, so mass is not computed (never estimated). Name a
+            material in the chat, e.g. “make it in aluminium”.
+          </p>
+        )}
       </Section>
+      {ins && (
+        <Section title="Topology (engine)">
+          <dl>
+            <Row k="Faces · edges · vertices" v={`${ins.faces} · ${ins.edges} · ${ins.vertices}`} />
+            <Row
+              k="Face types"
+              v={Object.entries(ins.faceTypes)
+                .map(([k, n]) => `${n} ${k}`)
+                .join(", ")}
+            />
+            <Row k="Surface area" v={`${ins.areaMm2.toFixed(2)} mm²`} />
+            <Row k="Centre of mass" v={ins.centerOfMass.map((c) => +c.toFixed(3)).join(", ")} />
+          </dl>
+        </Section>
+      )}
       <Section title="Validation">
         <p
           className={cn(
             "mb-2 flex items-center gap-1.5 text-[12px] font-semibold",
-            validated ? "text-ok" : "text-err",
+            validationTone(status),
           )}
         >
-          {validated ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-          {validated ? "Geometry validated" : "Validation failed"}
+          <StatusIcon size={14} />
+          {validationLabel(status)}
         </p>
         <ul className="space-y-1">
-          {findings.map((f, i) => (
-            <li
-              key={i}
-              className={cn(
-                "text-[11.5px]",
-                f.severity === "error"
-                  ? "text-err"
-                  : f.severity === "warning"
-                    ? "text-warn"
-                    : "text-[var(--ws-muted)]",
-              )}
-            >
-              {f.message}
+          {findings.filter((f) => f.severity !== "info").length === 0 && (
+            <li className="text-[11.5px] text-[var(--ws-muted)]">
+              All {findings.length} checks passed. Details in the Validation mode.
             </li>
-          ))}
+          )}
+          {findings
+            .filter((f) => f.severity !== "info")
+            .map((f, i) => (
+              <li
+                key={i}
+                className={cn(
+                  "text-[11.5px]",
+                  f.severity === "error"
+                    ? "text-err"
+                    : f.severity === "warning"
+                      ? "text-warn"
+                      : "text-[var(--ws-muted)]",
+                )}
+              >
+                {f.message}
+              </li>
+            ))}
         </ul>
         <p className="mt-2 text-[11px] text-[var(--ws-muted)]">
           Measured against the specification. This is not an engineering review or manufacturing

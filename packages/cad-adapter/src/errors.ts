@@ -13,7 +13,9 @@ export type CadErrorCode =
   | "SESSION_CLOSED"
   | "INVALID_PATH"
   | "UNSUPPORTED_FORMAT"
-  | "TRANSLATION_FAILED";
+  | "TRANSLATION_FAILED"
+  | "MODIFICATION_UNSUPPORTED"
+  | "PARENT_UNAVAILABLE";
 
 export class CadError extends Error {
   readonly code: CadErrorCode;

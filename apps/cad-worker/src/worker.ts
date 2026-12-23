@@ -1,17 +1,21 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { ConvexHttpClient } from "convex/browser";
 import {
   buildFromSpec,
   CadError,
   CommandRegistry,
+  DRAWING_FORMATS,
   EXPORT_FORMATS,
   locateEngine,
+  modifyFromSpec,
   type BuildStage,
+  type DesignResult,
   type EngineInfo,
+  type FeatureRef,
   type ProducedFile,
 } from "@formgrid/cad-adapter";
-import { parseDesignSpecification } from "@formgrid/design-schema";
+import { parseDesignSpecification, type DesignSpecification } from "@formgrid/design-schema";
 import {
   createSigner,
   jobOutputKey,
@@ -19,8 +23,11 @@ import {
   type ObjectSigner,
   type StorageConfig,
 } from "@formgrid/shared";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api.js";
 import type { Id } from "../../../convex/_generated/dataModel.js";
+
+type Claim = NonNullable<FunctionReturnType<typeof api.worker.claimJob>>;
 
 export interface WorkerConfig {
   convexUrl: string;
@@ -40,6 +47,7 @@ const STAGE_STATUS: Record<BuildStage | "uploading", "running" | "validating" | 
   translating: "running",
   modelling: "running",
   validating: "validating",
+  drawing: "validating",
   saving: "exporting",
   exporting: "exporting",
   uploading: "exporting",
@@ -47,10 +55,11 @@ const STAGE_STATUS: Record<BuildStage | "uploading", "running" | "validating" | 
 
 const STAGE_TEXT: Record<BuildStage | "uploading", string> = {
   translating: "translating the specification into engine commands",
-  modelling: "building the model in SolidCraft",
+  modelling: "building or modifying the model in SolidCraft",
   validating: "measuring the model and checking it against the specification",
+  drawing: "making the technical drawing in the engine",
   saving: "saving the native design file",
-  exporting: "exporting GLB (viewer) and STEP",
+  exporting: "exporting GLB (viewer), STEP, STL and the drawing",
   uploading: "uploading files to project storage",
 };
 
@@ -59,6 +68,10 @@ const FILE_NAMES: Record<ProducedFile["kind"], { name: string; mime: string }> =
   glb: { name: "model.glb", mime: EXPORT_FORMATS.glb.mime },
   step: { name: "model.step", mime: EXPORT_FORMATS.step.mime },
   stl: { name: "model.stl", mime: EXPORT_FORMATS.stl.mime },
+  drawing_svg: { name: "drawing.svg", mime: DRAWING_FORMATS.svg.mime },
+  drawing_svg_blueprint: { name: "drawing-blueprint.svg", mime: DRAWING_FORMATS.svg.mime },
+  drawing_pdf: { name: "drawing.pdf", mime: DRAWING_FORMATS.pdf.mime },
+  drawing_dxf: { name: "drawing.dxf", mime: DRAWING_FORMATS.dxf.mime },
 };
 
 export class CadWorker {
@@ -103,7 +116,7 @@ export class CadWorker {
       workerId: this.cfg.workerId,
     });
     if (!claim) return false;
-    await this.process(claim.jobId, claim.projectId, claim.spec, claim.meshQuality);
+    await this.process(claim);
     return true;
   }
 
@@ -119,36 +132,73 @@ export class CadWorker {
     if (r.cancelRequested) throw new CancelledError("cancelled by the user");
   }
 
-  private async process(
-    jobId: Id<"designJobs">,
-    projectId: Id<"projects">,
-    rawSpec: unknown,
-    meshQuality: "standard" | "fine" | "finest",
-  ): Promise<void> {
+  private parse(raw: unknown, what: string): DesignSpecification {
+    const parsed = parseDesignSpecification(raw);
+    if (!parsed.ok) {
+      throw new CadError(
+        "TRANSLATION_FAILED",
+        `${what}: ${parsed.issues.map((i) => `${i.path}: ${i.message}`).join("; ")}`,
+      );
+    }
+    return parsed.spec;
+  }
+
+  /** The parent revision's native design, fetched through a short-lived signed URL. */
+  private async fetchParent(key: string, workDir: string): Promise<void> {
+    const url = await this.signer.sign({ key, method: "GET", expiresInSeconds: 120 });
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new CadError("PARENT_UNAVAILABLE", `parent design download failed: HTTP ${res.status}`);
+    }
+    await writeFile(join(workDir, "parent.sc"), Buffer.from(await res.arrayBuffer()));
+  }
+
+  private async process(claim: Claim): Promise<void> {
+    const { jobId, projectId } = claim;
     const workDir = resolve(this.cfg.workRoot, projectId, jobId);
     const log = (m: string) => console.log(`[${this.cfg.workerId}] job ${jobId}: ${m}`);
     try {
-      const parsed = parseDesignSpecification(rawSpec);
-      if (!parsed.ok) {
-        throw new CadError(
-          "TRANSLATION_FAILED",
-          parsed.issues.map((i) => `${i.path}: ${i.message}`).join("; "),
-        );
-      }
+      const spec = this.parse(claim.spec, "specification");
       await rm(workDir, { recursive: true, force: true });
       await mkdir(workDir, { recursive: true });
-      const result = await buildFromSpec({
+      const common = {
         engine: this.engine,
         registry: this.registry,
         workDir,
         fileBase: "design",
-        spec: parsed.spec,
-        exports: ["glb", "step"],
-        meshQuality,
+        spec,
+        exports: ["glb", "step", "stl"] as ("glb" | "step" | "stl")[],
+        meshQuality: claim.meshQuality,
         callTimeoutMs: this.cfg.callTimeoutMs,
-        onStage: (s) => this.progress(jobId, s),
-      });
-      log(`built: ${result.validation.status}, ${result.measure.total.volume_mm3.toFixed(3)} mm³`);
+        onStage: (st: BuildStage) => this.progress(jobId, st),
+        drawing: {
+          title: spec.name || claim.projectName,
+          partNumber: `FG-${projectId.slice(-8).toUpperCase()}`,
+          revision: claim.revisionNumber,
+          date: new Date().toISOString().slice(0, 10),
+          description: claim.parent
+            ? `Modification of revision ${claim.parent.number}`
+            : "Initial engine build",
+        },
+      };
+      let result: DesignResult;
+      if (claim.type === "cad_modify") {
+        if (!claim.parent) throw new CadError("PARENT_UNAVAILABLE", "modify job without a parent");
+        await this.fetchParent(claim.parent.nativeKey, workDir);
+        result = await modifyFromSpec({
+          ...common,
+          parentFileBase: "parent",
+          parentSpec: this.parse(claim.parent.spec, "parent specification"),
+          ...(claim.parent.features
+            ? { parentFeatures: claim.parent.features as FeatureRef[] }
+            : {}),
+        });
+      } else {
+        result = await buildFromSpec(common);
+      }
+      log(
+        `${claim.type}: ${result.validation.status}, ${result.measure.total.volume_mm3.toFixed(3)} mm³`,
+      );
 
       await this.progress(jobId, "uploading");
       const files = [];
@@ -180,6 +230,7 @@ export class CadWorker {
       }
 
       const b = result.measure.bodies;
+      const d = result.detail;
       await this.client.mutation(api.worker.completeJob, {
         secret: this.cfg.workerSecret,
         workerId: this.cfg.workerId,
@@ -187,6 +238,27 @@ export class CadWorker {
         engineVersion: result.engineVersion,
         parameters: result.translated.parameters,
         commands: result.translated.commands,
+        operations: result.operations,
+        features: result.features,
+        ...(d
+          ? {
+              inspection: {
+                areaMm2: d.area_mm2,
+                faces: d.faces,
+                edges: d.edges,
+                vertices: d.vertices,
+                faceTypes: d.face_types,
+                centerOfMass: d.center_of_mass,
+                ...(result.material
+                  ? {
+                      material: result.material.name,
+                      densityGPerCm3: result.material.densityGPerCm3,
+                      massG: result.material.massG,
+                    }
+                  : {}),
+              },
+            }
+          : {}),
         measured: {
           volumeMm3: result.measure.total.volume_mm3,
           bboxMin: [0, 1, 2].map((i) => Math.min(...b.map((x) => x.bbox.min[i]!))),

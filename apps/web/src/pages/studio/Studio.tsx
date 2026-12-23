@@ -5,12 +5,17 @@ import { Group, Panel, Separator, type PanelImperativeHandle } from "react-resiz
 import {
   ArrowLeft,
   Box,
+  Eye,
+  EyeOff,
   Expand,
   Grid3x3,
+  Layers,
   PanelBottom,
   PanelLeft,
   PanelRight,
+  Ruler,
   Scan,
+  Scissors,
   Shrink,
 } from "lucide-react";
 import { api } from "../../../../../convex/_generated/api";
@@ -18,7 +23,11 @@ import type { Id } from "../../../../../convex/_generated/dataModel";
 import { Wordmark } from "../../components/brand/Wordmark";
 import { Tabs } from "../../components/ui/Tabs";
 import {
+  measureResult,
   ModelViewer,
+  type CadPoint,
+  type MeasureMode,
+  type SectionPlane,
   type ViewCommand,
   type ViewPreset,
   type ViewerColors,
@@ -29,12 +38,15 @@ import { ChatPanel } from "./ChatPanel";
 import { ParametersPanel } from "./ParametersPanel";
 import { BriefPanel } from "./BriefPanel";
 import { PropertiesPanel } from "./PropertiesPanel";
-import { BottomPanel, JobRow, type BottomTab } from "./BottomPanel";
+import { BottomPanel, type BottomTab } from "./BottomPanel";
+import { DrawingView } from "./DrawingView";
+import { HistoryView } from "./HistoryView";
+import { ValidationView } from "./ValidationView";
 import { useSignedUrl } from "./useDownload";
 import type { RevisionDetail, StoredSpec } from "./types";
 
 type Theme = "dark" | "light" | "blueprint";
-type Mode = "design" | "model" | "parts" | "validation" | "history";
+type Mode = "design" | "model" | "blueprint" | "parts" | "validation" | "history";
 type LeftTab = "chat" | "parameters" | "brief";
 
 /** Modes per project type (§5.4): only modes that do something for this project are shown. */
@@ -42,6 +54,7 @@ const MODES: Record<string, { id: Mode; label: string }[]> = {
   default: [
     { id: "design", label: "AI Design" },
     { id: "model", label: "3D Model" },
+    { id: "blueprint", label: "2D Blueprint" },
     { id: "parts", label: "Parts" },
     { id: "validation", label: "Validation" },
     { id: "history", label: "History" },
@@ -191,65 +204,6 @@ function PartsView({ revision }: { revision: RevisionDetail | null | undefined }
   );
 }
 
-function ValidationView({ revision }: { revision: RevisionDetail | null | undefined }) {
-  if (!revision?.validation)
-    return <p className="p-6 text-[13px] text-[var(--ws-muted)]">No validation report yet.</p>;
-  const v = revision.validation;
-  return (
-    <div className="p-6">
-      <h2 className="label-tech text-[11px]">Validation · revision {revision.number}</h2>
-      <p
-        className={cn(
-          "mt-3 text-[22px] font-bold",
-          v.result === "geometry_validated" ? "text-ok" : "text-err",
-        )}
-      >
-        {v.result === "geometry_validated" ? "Geometry validated" : "Validation failed"}
-      </p>
-      <p className="mt-1 text-[12.5px] text-[var(--ws-muted)]">
-        Deterministic checks on engine measurements, run {new Date(v.executedAt).toLocaleString()}.
-        States: Draft → Geometry validated / Validation failed → Requires engineering review.
-        Nothing here is a professional review.
-      </p>
-      <table className="data mt-5 w-full text-left text-[12px]">
-        <thead className="label-tech text-[9.5px] text-[var(--ws-muted)]">
-          <tr className="border-b border-[var(--ws-border)]">
-            {["Check", "Result", "Expected", "Measured", "Detail"].map((h) => (
-              <th key={h} className="py-2 pr-4 font-semibold">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {v.findings.map((f, i) => (
-            <tr key={i} className="border-b border-[var(--ws-border)]">
-              <td className="py-2 pr-4">{f.check}</td>
-              <td
-                className={cn(
-                  "pr-4",
-                  f.severity === "error"
-                    ? "text-err"
-                    : f.severity === "warning"
-                      ? "text-warn"
-                      : "text-ok",
-                )}
-              >
-                {f.severity === "info" ? "pass" : f.severity}
-              </td>
-              <td className="pr-4">{f.expected === undefined ? "—" : String(f.expected)}</td>
-              <td className="pr-4">{f.actual === undefined ? "—" : String(f.actual)}</td>
-              <td className="pr-4 font-[family-name:var(--font-sans)] text-[var(--ws-muted)]">
-                {f.message}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 export function Studio() {
   const { projectId: rawId } = useParams();
   const projectId = rawId as Id<"projects">;
@@ -283,6 +237,25 @@ export function Studio() {
   const [selected, setSelected] = useState<string | null>(null);
   const [projection, setProjection] = useState<"perspective" | "orthographic">("perspective");
   const [wireframe, setWireframe] = useState(false);
+  const [transparent, setTransparent] = useState(false);
+  const [section, setSection] = useState<SectionPlane | null>(null);
+  const [measureMode, setMeasureMode] = useState<MeasureMode>("off");
+  const [measurePoints, setMeasurePoints] = useState<CadPoint[]>([]);
+  const [bodies, setBodies] = useState<string[]>([]);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [isolated, setIsolated] = useState<string | null>(null);
+  const onBodies = useCallback((names: string[]) => setBodies(names), []);
+  // Measurements belong to one revision's geometry: clear them when the revision changes.
+  useEffect(() => setMeasurePoints([]), [revisionId]);
+  const addMeasurePoint = useCallback(
+    (p: CadPoint) =>
+      setMeasurePoints((pts) => {
+        const max = measureMode === "angle" ? 3 : 2;
+        return pts.length >= max ? [p] : [...pts, p];
+      }),
+    [measureMode],
+  );
+  const measured = measureResult(measurePoints, measureMode);
   const [view, setView] = useState<ViewCommand>({ preset: "iso", nonce: 0 });
   const viewport = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -337,17 +310,26 @@ export function Studio() {
 
   const center = (() => {
     if (mode === "parts") return <PartsView revision={revision} />;
-    if (mode === "validation") return <ValidationView revision={revision} />;
+    if (mode === "validation") return <ValidationView revision={revisionId ? revision : null} />;
+    if (mode === "blueprint")
+      return (
+        <DrawingView
+          revision={revisionId ? revision : null}
+          defaultPaper={theme === "blueprint" ? "blueprint" : "white"}
+        />
+      );
     if (mode === "history")
       return (
-        <div className="p-6">
-          <h2 className="label-tech mb-3 text-[11px]">Jobs and revisions</h2>
-          <ul className="border border-[var(--ws-border)]">
-            {(jobs ?? []).map((j) => (
-              <JobRow key={j._id} job={j} highlighted={false} />
-            ))}
-          </ul>
-        </div>
+        <HistoryView
+          projectId={projectId}
+          revisions={revisions}
+          currentRevisionId={currentId}
+          viewedId={revisionId}
+          onView={(id) => {
+            setViewedId(id === currentId ? null : id);
+            setMode("model");
+          }}
+        />
       );
     return (
       <div ref={viewport} className="relative h-full" style={{ background: colors.background }}>
@@ -357,9 +339,17 @@ export function Studio() {
             colors={colors}
             projection={projection}
             wireframe={wireframe}
+            transparent={transparent}
             view={view}
             selected={selected}
             onSelect={setSelected}
+            hidden={hidden}
+            isolated={isolated}
+            onBodies={onBodies}
+            section={section}
+            measureMode={measureMode}
+            measurePoints={measurePoints}
+            onMeasurePoint={addMeasurePoint}
             className="absolute inset-0"
             ariaLabel={`3D model of ${project.name}, revision ${revision?.number ?? ""}`}
           />
@@ -415,6 +405,110 @@ export function Studio() {
               <Grid3x3 size={13} />
             </button>
             <button
+              aria-pressed={transparent}
+              title="Transparency"
+              onClick={() => setTransparent((t) => !t)}
+              className={cn(
+                "border border-[var(--ws-border)] bg-[var(--ws-panel)] p-1.5 hover:border-[var(--ws-accent)]",
+                transparent && "border-[var(--ws-accent)]",
+              )}
+            >
+              <Layers size={13} />
+            </button>
+            <span className="flex items-center border border-[var(--ws-border)] bg-[var(--ws-panel)]">
+              <Scissors size={13} className="mx-1.5 text-[var(--ws-muted)]" aria-hidden />
+              <select
+                aria-label="Section plane"
+                value={section?.axis ?? "off"}
+                onChange={(e) =>
+                  setSection(
+                    e.target.value === "off"
+                      ? null
+                      : {
+                          axis: e.target.value as SectionPlane["axis"],
+                          at: section?.at ?? 0.5,
+                          flip: section?.flip ?? false,
+                        },
+                  )
+                }
+                className="label-tech bg-transparent py-1 pr-1 text-[9.5px] text-[var(--ws-text)]"
+              >
+                <option value="off">No section</option>
+                <option value="x">Section X</option>
+                <option value="y">Section Y</option>
+                <option value="z">Section Z</option>
+              </select>
+              {section && (
+                <>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={section.at}
+                    aria-label="Section position"
+                    onChange={(e) => setSection({ ...section, at: Number(e.target.value) })}
+                    className="mx-1 w-20"
+                  />
+                  <button
+                    title="Flip the kept side"
+                    onClick={() => setSection({ ...section, flip: !section.flip })}
+                    className="label-tech px-1.5 text-[9px] text-[var(--ws-muted)] hover:text-[var(--ws-text)]"
+                  >
+                    flip
+                  </button>
+                </>
+              )}
+            </span>
+            <span className="flex items-center border border-[var(--ws-border)] bg-[var(--ws-panel)]">
+              <Ruler size={13} className="mx-1.5 text-[var(--ws-muted)]" aria-hidden />
+              <select
+                aria-label="Measure"
+                value={measureMode}
+                onChange={(e) => {
+                  setMeasureMode(e.target.value as MeasureMode);
+                  setMeasurePoints([]);
+                }}
+                className="label-tech bg-transparent py-1 pr-1 text-[9.5px] text-[var(--ws-text)]"
+              >
+                <option value="off">Measure off</option>
+                <option value="distance">Distance</option>
+                <option value="angle">Angle</option>
+              </select>
+            </span>
+            {bodies.length > 0 && (
+              <span className="flex items-center border border-[var(--ws-border)] bg-[var(--ws-panel)]">
+                {bodies.map((b) => {
+                  const off = hidden.includes(b);
+                  return (
+                    <span key={b} className="flex items-center">
+                      <button
+                        title={off ? `Show ${b}` : `Hide ${b}`}
+                        aria-pressed={!off}
+                        onClick={() =>
+                          setHidden(off ? hidden.filter((h) => h !== b) : [...hidden, b])
+                        }
+                        className="p-1.5 text-[var(--ws-muted)] hover:text-[var(--ws-text)]"
+                      >
+                        {off ? <EyeOff size={13} /> : <Eye size={13} />}
+                      </button>
+                      <button
+                        title={isolated === b ? "Show all bodies" : `Isolate ${b}`}
+                        aria-pressed={isolated === b}
+                        onClick={() => setIsolated(isolated === b ? null : b)}
+                        className={cn(
+                          "label-tech max-w-24 truncate pr-2 text-[9px]",
+                          isolated === b ? "text-[var(--ws-accent)]" : "text-[var(--ws-muted)]",
+                        )}
+                      >
+                        {b}
+                      </button>
+                    </span>
+                  );
+                })}
+              </span>
+            )}
+            <button
               onClick={() =>
                 setProjection((p) => (p === "perspective" ? "orthographic" : "perspective"))
               }
@@ -432,10 +526,55 @@ export function Studio() {
             </button>
           </div>
         )}
-        {revision && (
-          <div className="data pointer-events-none absolute top-3 left-3 text-[10.5px] text-[var(--ws-muted)]">
-            REV {revision.number}
-            {viewedId && viewedId !== currentId ? " · older revision (view only)" : ""} · Z-up · mm
+        {revision && modelUrl && (
+          <div className="data pointer-events-none absolute top-3 left-3 space-y-0.5 text-[10.5px] text-[var(--ws-muted)]">
+            <p>
+              REV {revision.number}
+              {viewedId && viewedId !== currentId
+                ? " · older revision (view only)"
+                : !revision.isCurrent
+                  ? " · not current"
+                  : ""}{" "}
+              · Z-up · mm
+            </p>
+            {activeJob && !viewedId && (
+              <p className="text-warn">
+                A new revision is being built; this is revision {revision.number} until it is
+                measured and validated.
+              </p>
+            )}
+            {section && <p>Section: display clipping only, not an engine section</p>}
+          </div>
+        )}
+        {modelUrl && measureMode !== "off" && (
+          <div
+            className="data absolute top-3 right-28 max-w-sm border border-[var(--ws-border)] bg-[var(--ws-panel)] p-2.5 text-[11px]"
+            role="status"
+          >
+            <p className="label-tech text-[9px] text-[var(--ws-muted)]">
+              {measureMode === "distance"
+                ? "Distance: click 2 points"
+                : "Angle: click 3 points (vertex 2nd)"}
+            </p>
+            <p className="mt-1">{measured ?? `${measurePoints.length} point(s) picked`}</p>
+            {revision && (
+              <p className="mt-1 text-[10px] text-[var(--ws-muted)]">
+                Engine bounding box:{" "}
+                {revision.measured.bboxMax
+                  .map((v, i) => +(v - (revision.measured.bboxMin[i] ?? 0)).toFixed(3))
+                  .join(" × ")}{" "}
+                mm. Picks are on the exported mesh; the engine's measurements in Properties are the
+                reference.
+              </p>
+            )}
+            {measurePoints.length > 0 && (
+              <button
+                onClick={() => setMeasurePoints([])}
+                className="label-tech mt-1.5 text-[9px] text-[var(--ws-accent)] hover:underline"
+              >
+                Clear
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -556,7 +695,9 @@ export function Studio() {
               {leftTab === "parameters" && (
                 <ParametersPanel
                   projectId={projectId}
-                  spec={spec?.spec as StoredSpec | undefined}
+                  spec={spec?.spec}
+                  currentRevisionId={currentId}
+                  currentRevisionNumber={revisions?.find((r) => r._id === currentId)?.number}
                 />
               )}
               {leftTab === "brief" && (
@@ -569,7 +710,9 @@ export function Studio() {
         <Panel id="center" minSize={320}>
           <Group orientation="vertical">
             <Panel id="viewport" minSize={200}>
-              {center}
+              <div key={mode === "design" ? "model" : mode} className="mode-enter h-full">
+                {center}
+              </div>
             </Panel>
             <Separator className="h-px" />
             <Panel

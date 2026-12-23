@@ -14,6 +14,7 @@ import {
   GizmoHelper,
   GizmoViewcube,
   Grid,
+  Line,
   OrbitControls,
   OrthographicCamera,
   PerspectiveCamera,
@@ -30,7 +31,8 @@ interface OrbitControlsImpl {
 /**
  * Three.js / R3F viewer for engine-exported GLB (ADR-005). Geometry is shown exactly as the
  * engine tessellated it; nothing here alters dimensions. SolidCraft is Z-up, so the model is
- * rotated into three.js Y-up at render time only (ADR-006).
+ * rotated into three.js Y-up at render time only (ADR-006). Measurements are reported back in
+ * model (CAD) millimetres.
  */
 
 export type ViewPreset = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso";
@@ -49,15 +51,35 @@ export interface ViewerColors {
   section: string;
 }
 
+/** A display clipping plane along a CAD axis, at a fraction of the part's extent. */
+export interface SectionPlane {
+  axis: "x" | "y" | "z";
+  /** 0 … 1 across the model's bounding box. */
+  at: number;
+  flip: boolean;
+}
+
+export type MeasureMode = "off" | "distance" | "angle";
+export type CadPoint = [number, number, number];
+
 export interface ModelViewerProps {
   url: string;
   colors: ViewerColors;
   projection?: "perspective" | "orthographic";
   wireframe?: boolean;
+  transparent?: boolean;
   view?: ViewCommand;
   autoRotate?: boolean;
   selected?: string | null;
   onSelect?: (name: string | null) => void;
+  /** Body names hidden from view; `isolated` shows only that body. */
+  hidden?: string[];
+  isolated?: string | null;
+  onBodies?: (names: string[]) => void;
+  section?: SectionPlane | null;
+  measureMode?: MeasureMode;
+  measurePoints?: CadPoint[];
+  onMeasurePoint?: (p: CadPoint) => void;
   showGizmo?: boolean;
   showGrid?: boolean;
   className?: string;
@@ -75,20 +97,42 @@ const DIRS: Record<ViewPreset, THREE.Vector3> = {
   iso: new THREE.Vector3(1, 0.8, 1).normalize(),
 };
 
+/** three.js world (Y-up) ↔ CAD (Z-up): the model group is rotated −90° about X. */
+export const toCad = (v: THREE.Vector3): CadPoint => [v.x, -v.z, v.y];
+const fromCad = (p: CadPoint) => new THREE.Vector3(p[0], p[2], -p[1]);
+
+const reducedMotion = () =>
+  typeof window !== "undefined" &&
+  Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+
 function Model({
   url,
   colors,
   wireframe,
+  transparent,
   selected,
+  hidden,
+  isolated,
+  clipping,
   onSelect,
   onBounds,
+  onBodies,
+  measuring,
+  onPick,
 }: {
   url: string;
   colors: ViewerColors;
   wireframe: boolean;
+  transparent: boolean;
   selected: string | null;
+  hidden: string[];
+  isolated: string | null;
+  clipping: THREE.Plane[];
   onSelect?: ((name: string | null) => void) | undefined;
   onBounds: (b: THREE.Box3) => void;
+  onBodies?: ((names: string[]) => void) | undefined;
+  measuring: boolean;
+  onPick: (p: THREE.Vector3) => void;
 }) {
   const gltf = useGLTF(url);
   const scene = useMemo(() => {
@@ -100,6 +144,7 @@ function Model({
         color: colors.model,
         metalness: 0.1,
         roughness: 0.65,
+        side: THREE.DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
@@ -115,15 +160,47 @@ function Model({
     return root;
   }, [gltf.scene, colors.model, colors.edge]);
 
+  useEffect(() => {
+    const names = new Set<string>();
+    scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) names.add(bodyName(o));
+    });
+    onBodies?.([...names]);
+  }, [scene, onBodies]);
+
   useLayoutEffect(() => {
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
+      const name = bodyName(mesh);
+      mesh.visible = isolated ? name === isolated : !hidden.includes(name);
       const mat = mesh.material as THREE.MeshStandardMaterial;
       mat.wireframe = wireframe;
-      mat.color.set(selected && bodyName(mesh) === selected ? colors.selected : colors.model);
+      mat.transparent = transparent;
+      mat.opacity = transparent ? 0.35 : 1;
+      mat.depthWrite = !transparent;
+      mat.clippingPlanes = clipping;
+      mat.color.set(selected && name === selected ? colors.selected : colors.model);
+      mat.needsUpdate = true;
+      for (const c of mesh.children) {
+        const line = c as THREE.LineSegments;
+        if (line.isLineSegments) {
+          (line.material as THREE.LineBasicMaterial).clippingPlanes = clipping;
+          line.visible = !wireframe;
+        }
+      }
     });
-  }, [scene, wireframe, selected, colors.model, colors.selected]);
+  }, [
+    scene,
+    wireframe,
+    transparent,
+    selected,
+    hidden,
+    isolated,
+    clipping,
+    colors.model,
+    colors.selected,
+  ]);
 
   const group = useRef<THREE.Group>(null);
   useLayoutEffect(() => {
@@ -134,7 +211,8 @@ function Model({
 
   const click = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    onSelect?.(bodyName(e.object));
+    if (measuring) onPick(e.point.clone());
+    else onSelect?.(bodyName(e.object));
   };
 
   return (
@@ -167,27 +245,43 @@ function CameraRig({
 }) {
   const { camera, size } = useThree();
   const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
-  const reduced = useMemo(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
-    [],
-  );
+  const reduced = useMemo(reducedMotion, []);
+  const anim = useRef<{
+    from: THREE.Vector3;
+    to: THREE.Vector3;
+    targetFrom: THREE.Vector3;
+    targetTo: THREE.Vector3;
+    zoomFrom: number;
+    zoomTo: number;
+    t: number;
+  } | null>(null);
 
-  const apply = (preset: ViewPreset) => {
+  const apply = (preset: ViewPreset, animate: boolean) => {
     if (!bounds || bounds.isEmpty()) return;
     const center = bounds.getCenter(new THREE.Vector3());
     const radius = bounds.getBoundingSphere(new THREE.Sphere()).radius || 1;
     const dir = DIRS[preset].clone().normalize();
     const dist = radius * 3.2;
-    camera.position.copy(center).addScaledVector(dir, dist);
-    camera.up.set(0, 1, 0);
+    const to = center.clone().addScaledVector(dir, dist);
     camera.near = Math.max(0.01, dist / 1000);
     camera.far = dist * 50;
-    if ((camera as THREE.OrthographicCamera).isOrthographicCamera) {
-      (camera as THREE.OrthographicCamera).zoom =
-        Math.min(size.width, size.height) / (radius * 2.6);
+    camera.up.set(0, 1, 0);
+    const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera;
+    const zoomTo = ortho ? Math.min(size.width, size.height) / (radius * 2.6) : 1;
+    if (animate && !reduced && controls) {
+      anim.current = {
+        from: camera.position.clone(),
+        to,
+        targetFrom: controls.target.clone(),
+        targetTo: center,
+        zoomFrom: (camera as THREE.OrthographicCamera).zoom ?? 1,
+        zoomTo,
+        t: 0,
+      };
+      return;
     }
+    camera.position.copy(to);
+    if (ortho) (camera as THREE.OrthographicCamera).zoom = zoomTo;
     camera.lookAt(center);
     camera.updateProjectionMatrix();
     if (controls) {
@@ -196,17 +290,35 @@ function CameraRig({
     }
   };
 
-  const last = useRef<string>("");
+  // Frame the model once, on explicit view commands and on a projection change. A new revision
+  // of the same part keeps the user's camera (§14.4: preserve the camera where possible).
+  const framedFor = useRef<string>("");
   useEffect(() => {
-    if (!bounds) return;
-    const key = `${projection}:${view?.nonce ?? "init"}:${bounds.min.toArray().join()}`;
-    if (key === last.current) return;
-    last.current = key;
-    apply(view && view.preset !== "fit" ? view.preset : "iso");
+    if (!bounds || !controls) return;
+    const key = `${projection}:${view?.nonce ?? "init"}`;
+    if (key === framedFor.current) return;
+    const first = framedFor.current === "";
+    framedFor.current = key;
+    apply(view && view.preset !== "fit" ? view.preset : "iso", !first);
     // `apply` reads the latest camera/controls; re-running only on these inputs is intended.
   }, [bounds, view?.nonce, projection, controls]);
 
   useFrame((_, dt) => {
+    const a = anim.current;
+    if (a && controls) {
+      a.t = Math.min(1, a.t + dt / 0.45);
+      const k = 1 - Math.pow(1 - a.t, 3);
+      camera.position.lerpVectors(a.from, a.to, k);
+      controls.target.lerpVectors(a.targetFrom, a.targetTo, k);
+      if ((camera as THREE.OrthographicCamera).isOrthographicCamera) {
+        (camera as THREE.OrthographicCamera).zoom = a.zoomFrom + (a.zoomTo - a.zoomFrom) * k;
+        camera.updateProjectionMatrix();
+      }
+      camera.lookAt(controls.target);
+      controls.update();
+      if (a.t >= 1) anim.current = null;
+      return;
+    }
     if (!autoRotate || reduced || !controls || !bounds) return;
     const c = controls.target;
     const offset = camera.position.clone().sub(c);
@@ -214,6 +326,38 @@ function CameraRig({
     camera.position.copy(c).add(offset);
     camera.lookAt(c);
   });
+  return null;
+}
+
+/** Picked points (CAD mm) as markers and the segments between them. */
+function MeasureMarks({
+  points,
+  color,
+  radius,
+}: {
+  points: CadPoint[];
+  color: string;
+  radius: number;
+}) {
+  const world = points.map(fromCad);
+  return (
+    <group>
+      {world.map((p, i) => (
+        <mesh key={i} position={p} raycast={() => undefined} renderOrder={10}>
+          <sphereGeometry args={[radius, 12, 12]} />
+          <meshBasicMaterial color={color} depthTest={false} />
+        </mesh>
+      ))}
+      {world.length > 1 && <Line points={world} color={color} lineWidth={2} depthTest={false} />}
+    </group>
+  );
+}
+
+function ClippingOn() {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    gl.localClippingEnabled = true;
+  }, [gl]);
   return null;
 }
 
@@ -230,15 +374,41 @@ class ViewerErrorBoundary extends Component<
   }
 }
 
+/** Clipping plane in three.js space for a CAD-axis section (X → x, Y → −z, Z → y). */
+export function sectionPlane(section: SectionPlane, bounds: THREE.Box3): THREE.Plane {
+  const axis = { x: 0, y: 2, z: 1 }[section.axis];
+  const sign = section.axis === "y" ? -1 : 1;
+  const min = bounds.min.getComponent(axis);
+  const max = bounds.max.getComponent(axis);
+  // The cut position along the CAD axis, then in three.js coordinates.
+  const cadMin = sign > 0 ? min : -max;
+  const cadMax = sign > 0 ? max : -min;
+  const cadAt = cadMin + (cadMax - cadMin) * section.at;
+  const threeAt = sign * cadAt;
+  // Keep the material on the side where the CAD coordinate is below the cut (or above, flipped).
+  const keepBelow = !section.flip;
+  const normal = new THREE.Vector3().setComponent(axis, (keepBelow ? -1 : 1) * sign);
+  // Plane: normal · p + constant = 0 at p = threeAt along the axis.
+  return new THREE.Plane(normal, -normal.getComponent(axis) * threeAt);
+}
+
 export function ModelViewer({
   url,
   colors,
   projection = "perspective",
   wireframe = false,
+  transparent = false,
   view,
   autoRotate = false,
   selected = null,
   onSelect,
+  hidden = [],
+  isolated = null,
+  onBodies,
+  section = null,
+  measureMode = "off",
+  measurePoints = [],
+  onMeasurePoint,
   showGizmo = true,
   showGrid = true,
   className,
@@ -246,8 +416,19 @@ export function ModelViewer({
 }: ModelViewerProps) {
   const boundsRef = useRef<THREE.Box3 | null>(null);
   const [bounds, setBounds] = useBoundsState(boundsRef);
+  const clipping = useMemo(
+    () => (section && bounds ? [sectionPlane(section, bounds)] : []),
+    [section, bounds],
+  );
+  const markerRadius = bounds ? bounds.getBoundingSphere(new THREE.Sphere()).radius / 120 : 0.5;
+
   return (
-    <div className={className} role="img" aria-label={ariaLabel}>
+    <div
+      className={className}
+      role="img"
+      aria-label={ariaLabel}
+      style={{ cursor: measureMode !== "off" ? "crosshair" : undefined }}
+    >
       <ViewerErrorBoundary
         key={url}
         onError={
@@ -263,8 +444,11 @@ export function ModelViewer({
         <Canvas
           dpr={[1, 2]}
           gl={{ antialias: true, preserveDrawingBuffer: false }}
-          onPointerMissed={() => onSelect?.(null)}
+          onPointerMissed={() => {
+            if (measureMode === "off") onSelect?.(null);
+          }}
         >
+          <ClippingOn />
           <color attach="background" args={[colors.background]} />
           {projection === "perspective" ? (
             <PerspectiveCamera makeDefault fov={35} position={[200, 160, 200]} />
@@ -279,11 +463,19 @@ export function ModelViewer({
               url={url}
               colors={colors}
               wireframe={wireframe}
+              transparent={transparent}
               selected={selected}
+              hidden={hidden}
+              isolated={isolated}
+              clipping={clipping}
               onSelect={onSelect}
               onBounds={setBounds}
+              onBodies={onBodies}
+              measuring={measureMode !== "off"}
+              onPick={(p) => onMeasurePoint?.(toCad(p))}
             />
           </Suspense>
+          <MeasureMarks points={measurePoints} color={colors.selected} radius={markerRadius} />
           {showGrid && (
             <Grid
               position={[0, -0.01, 0]}
@@ -329,4 +521,19 @@ function useBoundsState(
     [ref],
   );
   return [b, set];
+}
+
+/** Distance (mm) between two CAD points, or the angle (degrees) at the middle of three. */
+export function measureResult(points: CadPoint[], mode: MeasureMode): string | null {
+  const v = points.map((p) => new THREE.Vector3(...p));
+  if (mode === "distance" && v.length >= 2) {
+    const d = v[1]!.clone().sub(v[0]!);
+    return `${d.length().toFixed(3)} mm (ΔX ${d.x.toFixed(3)}, ΔY ${d.y.toFixed(3)}, ΔZ ${d.z.toFixed(3)})`;
+  }
+  if (mode === "angle" && v.length >= 3) {
+    const a = v[0]!.clone().sub(v[1]!);
+    const b = v[2]!.clone().sub(v[1]!);
+    return `${THREE.MathUtils.radToDeg(a.angleTo(b)).toFixed(3)}°`;
+  }
+  return null;
 }

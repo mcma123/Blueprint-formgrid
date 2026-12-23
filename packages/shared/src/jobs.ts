@@ -40,6 +40,7 @@ export const JOB_LEASE_MS = 3 * 60 * 1000;
 /** Error codes that mean "the design is wrong", so retrying cannot help. */
 export const NON_RETRYABLE_ERRORS = new Set([
   "TRANSLATION_FAILED",
+  "MODIFICATION_UNSUPPORTED",
   "INVALID_PARAMS",
   "UNKNOWN_COMMAND",
   "COMMAND_NOT_ALLOWED",

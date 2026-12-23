@@ -12,9 +12,18 @@ const run = promisify(execFile);
 
 export interface CommandSchema {
   id: string;
+  /**
+   * False only when the engine BUILD lacks the command ("not supported yet (issue …)").
+   * The engine's own `enabled` flag also goes false for state ("open a drawing first"):
+   * those commands stay usable and the engine refuses them itself if the state is wrong.
+   */
   enabled: boolean;
+  disabledReason?: string;
   input: Record<string, unknown>;
 }
+
+/** Disabled reasons that mean "not in this build", as opposed to "not in this state". */
+const PERMANENTLY_DISABLED = /^(not supported yet|set SOLIDCRAFT_CRASH_TEST)/;
 
 export interface EngineCommand {
   command: string;
@@ -38,7 +47,7 @@ export class CommandRegistry {
   ) {}
 
   static async discover(engine: EngineInfo, cacheDir: string): Promise<CommandRegistry> {
-    const file = join(cacheDir, `solidcraft-${engine.version}.commands.json`);
+    const file = join(cacheDir, `solidcraft-${engine.version}.commands.v2.json`);
     if (existsSync(file)) {
       const list = JSON.parse(await readFile(file, "utf8")) as CommandSchema[];
       return new CommandRegistry(engine.version, new Map(list.map((c) => [c.id, c])));
@@ -62,11 +71,19 @@ export class CommandRegistry {
     if (!Array.isArray(raw))
       throw new CadError("DISCOVERY_FAILED", "unexpected command list shape");
     const list: CommandSchema[] = raw.map(
-      (c: { id: string; enabled?: boolean; input?: object }) => ({
-        id: c.id,
-        enabled: c.enabled !== false,
-        input: (c.input ?? {}) as Record<string, unknown>,
-      }),
+      (c: { id: string; enabled?: boolean; disabled_reason?: string | null; input?: object }) => {
+        const reason = c.disabled_reason ?? undefined;
+        return {
+          id: c.id,
+          enabled: !(
+            c.enabled === false &&
+            reason !== undefined &&
+            PERMANENTLY_DISABLED.test(reason)
+          ),
+          ...(c.enabled === false && reason ? { disabledReason: reason } : {}),
+          input: (c.input ?? {}) as Record<string, unknown>,
+        };
+      },
     );
     await mkdir(cacheDir, { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
@@ -103,7 +120,7 @@ export class CommandRegistry {
     if (!schema.enabled) {
       throw new CadError(
         "COMMAND_DISABLED",
-        `command "${cmd.command}" is disabled in this engine build`,
+        `command "${cmd.command}" is not available in engine ${this.version}: ${schema.disabledReason ?? "disabled"}`,
       );
     }
     let fn = this.compiled.get(cmd.command);

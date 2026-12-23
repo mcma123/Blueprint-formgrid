@@ -1,4 +1,9 @@
-import type { MechanicalRecipe, ResolvedComponent } from "@formgrid/design-schema";
+import {
+  PARAMETER_GROUP,
+  type FeatureGroup,
+  type MechanicalRecipe,
+  type ResolvedComponent,
+} from "@formgrid/design-schema";
 import type { EngineCommand } from "./schemas.js";
 
 /**
@@ -11,8 +16,10 @@ import type { EngineCommand } from "./schemas.js";
 
 export interface TranslatedDesign {
   commands: EngineCommand[];
+  /** Feature group of each command (parallel to `commands`), so a group can be added or removed. */
+  commandGroups: FeatureGroup[];
   /** Engine parameter name → spec key and value (mm), for the properties panel and later edits. */
-  parameters: { name: string; key: string; valueMm: number }[];
+  parameters: { name: string; key: string; valueMm: number; group: FeatureGroup }[];
   bodyName: string;
   /** What deterministic validation must measure afterwards (§13). */
   expected: {
@@ -36,11 +43,18 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
   const bodyName = component.name.replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 60) || component.id;
   const parameters: TranslatedDesign["parameters"] = [];
   const commands: EngineCommand[] = [];
+  const commandGroups: FeatureGroup[] = [];
+  let group: FeatureGroup = "body";
+  const emit = (c: EngineCommand) => {
+    commands.push(c);
+    commandGroups.push(group);
+  };
   const holes: { x: number; y: number; diameter: number }[] = [];
   const P = (key: string, valueMm: number): string => {
     const name = paramName(component.id, key);
-    parameters.push({ name, key, valueMm });
-    commands.push({ command: "parameters.add", params: { name, expression: fmt(valueMm) } });
+    group = PARAMETER_GROUP[key] ?? group;
+    parameters.push({ name, key, valueMm, group });
+    emit({ command: "parameters.add", params: { name, expression: fmt(valueMm) } });
     return name;
   };
 
@@ -49,12 +63,13 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
       const L = P("length", recipe.length);
       const W = P("width", recipe.width);
       const H = P("height", recipe.height);
-      commands.push({
+      emit({
         command: "solid.box",
         params: { length: L, width: W, height: H, corner: [0, 0, 0], body_name: bodyName },
       });
       return {
         commands,
+        commandGroups,
         parameters,
         bodyName,
         expected: {
@@ -70,13 +85,14 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
     case "cylinder": {
       const D = P("diameter", recipe.diameter);
       const H = P("height", recipe.height);
-      commands.push({
+      emit({
         command: "solid.cylinder",
         params: { diameter: D, height: H, axis: "Z", base: [0, 0, 0], body_name: bodyName },
       });
       const r = recipe.diameter / 2;
       return {
         commands,
+        commandGroups,
         parameters,
         bodyName,
         expected: {
@@ -93,7 +109,7 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
       const L = P("length", recipe.length);
       const W = P("width", recipe.width);
       const T = P("thickness", recipe.thickness);
-      commands.push({
+      emit({
         command: "solid.box",
         params: { length: L, width: W, height: T, corner: [0, 0, 0], body_name: bodyName },
       });
@@ -103,6 +119,7 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
       }
       return {
         commands,
+        commandGroups,
         parameters,
         bodyName,
         expected: {
@@ -121,12 +138,14 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
       const W = P("width", width);
       const H = P("height", height);
       const T = P("wallThickness", t);
-      commands.push({
+      group = "body";
+      emit({
         command: "solid.box",
         params: { length: L, width: W, height: H, corner: [0, 0, 0], body_name: bodyName },
       });
       // Open the top face (picked by a point on it) and hollow inwards by the wall thickness.
-      commands.push({
+      group = "shell";
+      emit({
         command: "solid.shell",
         params: { faces: [[length / 2, width / 2, height]], thickness: T, direction: "inside" },
       });
@@ -142,7 +161,7 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
         for (let i = 0; i < v.slotCount; i++) {
           const x = `${L} / 2 - ${2 * v.slotCount - 1} * ${SW} / 2 + ${2 * i} * ${SW}`;
           for (const y of ["-1 mm", `${W} - ${T} - 1 mm`]) {
-            commands.push({
+            emit({
               command: "solid.box",
               params: {
                 length: SW,
@@ -159,6 +178,7 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
       }
       return {
         commands,
+        commandGroups,
         parameters,
         bodyName,
         expected: {
@@ -185,7 +205,7 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
     const SY = P("holeSpacingY", h.spacingY);
     for (const sx of ["-", "+"]) {
       for (const sy of ["-", "+"]) {
-        commands.push({
+        emit({
           command: "solid.hole",
           params: {
             position: [`${Lp} / 2 ${sx} ${SX} / 2`, `${Wp} / 2 ${sy} ${SY} / 2`, floorTop],

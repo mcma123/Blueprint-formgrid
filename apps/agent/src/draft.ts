@@ -43,6 +43,12 @@ export const designDraftSchema = z.object({
       ),
       ventSlotWidth: num.describe("mm slot width along X, or null"),
       ventSlotHeight: num.describe("mm slot height along Z, or null"),
+      material: z
+        .string()
+        .nullable()
+        .describe(
+          "material the USER named (e.g. 'aluminium', 'PLA', 'ABS'), or null when they did not name one",
+        ),
     })
     .nullable()
     .describe("the part to build; null unless kind is specification"),
@@ -107,7 +113,18 @@ export function draftToSpecification(draft: DesignDraft, projectType: string): D
     name: p.name.slice(0, 200) || "Part",
     intent: draft.summary.slice(0, 4000),
     units: "mm",
-    components: [{ id: "part", type: p.type, name: p.name.slice(0, 120) || "Part", parameters }],
+    components: [
+      {
+        id: "part",
+        type: p.type,
+        name: p.name.slice(0, 120) || "Part",
+        parameters,
+        ...(p.material?.trim() ? { materialId: "m1" } : {}),
+      },
+    ],
+    materials: p.material?.trim()
+      ? [{ id: "m1", name: p.material.trim().slice(0, 120), source: "user" }]
+      : [],
     requirements: draft.requirements.slice(0, 30).map((r, i) => ({
       id: `r${i + 1}`,
       text: r.text.slice(0, 2000),

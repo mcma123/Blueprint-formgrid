@@ -1,8 +1,14 @@
 import { v } from "convex/values";
-import { CURRENT_SCHEMA_VERSION, MECHANICAL_COMPONENT_TYPES } from "@formgrid/design-schema";
+import {
+  applyParameterEdits,
+  CURRENT_SCHEMA_VERSION,
+  LENGTH_UNITS,
+  MECHANICAL_COMPONENT_TYPES,
+  PARAMETER_GROUP,
+} from "@formgrid/design-schema";
 import { mutation, query } from "./_generated/server";
 import { appError, requireProject } from "./permissions";
-import { checkSpecification, enqueueBuild } from "./lib/build";
+import { checkSpecification, enqueueBuild, revisionSpec } from "./lib/build";
 
 /** The specification behind the project's current revision (or the latest queued one). */
 export const current = query({
@@ -59,6 +65,73 @@ export const submitManual = mutation({
       ],
       requiredExports: ["native_design", "step", "glb"],
     });
+    if (!check.ok) throw appError("INVALID_INPUT", check.issues.join("; "));
+    return enqueueBuild(ctx, { project, spec: check.spec, source: "manual" });
+  },
+});
+
+/**
+ * Edit parameters of the CURRENT revision from the properties panel (2.2): the edits are
+ * applied to that revision's specification (unit-aware), validated, and run as an in-place
+ * modification of its model. `baseRevisionId` guards against editing a stale view.
+ */
+export const modifyParameters = mutation({
+  args: {
+    projectId: v.id("projects"),
+    baseRevisionId: v.id("designRevisions"),
+    edits: v.array(
+      v.object({
+        key: v.string(),
+        value: v.union(v.number(), v.null()),
+        unit: v.optional(v.string()),
+      }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const { project } = await requireProject(ctx, args.projectId);
+    if (project.currentRevisionId !== args.baseRevisionId) {
+      throw appError(
+        "INVALID_STATE",
+        "the design changed since you opened these values; they were refreshed, check them and apply again",
+      );
+    }
+    if (!args.edits.length) throw appError("INVALID_INPUT", "no parameter changed");
+    const base = await revisionSpec(ctx, args.baseRevisionId);
+    if (!base)
+      throw appError("INVALID_STATE", "the current revision's specification is not readable");
+    for (const e of args.edits) {
+      if (!(e.key in PARAMETER_GROUP))
+        throw appError("INVALID_INPUT", `unknown parameter "${e.key}"`);
+      if (e.unit !== undefined && !(LENGTH_UNITS as readonly string[]).includes(e.unit)) {
+        throw appError("INVALID_INPUT", `unknown unit "${e.unit}"`);
+      }
+      if (e.value !== null && !(Number.isFinite(e.value) && e.value > 0)) {
+        throw appError("INVALID_INPUT", `${e.key} must be a number greater than zero`);
+      }
+    }
+    const next = applyParameterEdits(
+      base,
+      args.edits.map((e) => ({
+        key: e.key,
+        value: e.value,
+        ...(e.unit ? { unit: e.unit as (typeof LENGTH_UNITS)[number] } : {}),
+      })),
+    );
+    next.requirements = [
+      ...next.requirements.filter((r) => r.id !== "panel-edit"),
+      {
+        id: "panel-edit",
+        text: `Edited in the properties panel: ${args.edits
+          .map(
+            (e) =>
+              `${e.key}=${e.value === null ? "removed" : `${e.value}${e.unit ? " " + e.unit : ""}`}`,
+          )
+          .join(", ")}`,
+        kind: "dimensional",
+        source: "user",
+      },
+    ];
+    const check = checkSpecification(next);
     if (!check.ok) throw appError("INVALID_INPUT", check.issues.join("; "));
     return enqueueBuild(ctx, { project, spec: check.spec, source: "manual" });
   },

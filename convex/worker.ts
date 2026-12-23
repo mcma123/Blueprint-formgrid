@@ -3,8 +3,18 @@ import { canTransition, isTerminal, JOB_LEASE_MS, type JobStatus } from "@formgr
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { appError, requireWorker } from "./permissions";
-import { finding, revisionParameter, validationStatus } from "./schema";
+import {
+  artifactKind,
+  bodyInspection,
+  featureRef,
+  finding,
+  operationRecord,
+  revisionParameter,
+  validationStatus,
+} from "./schema";
 import { postSystemMessage } from "./lib/chat";
+import { maybeScheduleRepair } from "./lib/repair";
+import { supersedeStaleProposals } from "./proposals";
 
 /**
  * Worker-facing API (ADR-004 local runner; the same calls back a Windmill script).
@@ -15,7 +25,8 @@ import { postSystemMessage } from "./lib/chat";
 const PROGRESS: Record<string, number> = {
   translating: 0.1,
   modelling: 0.3,
-  validating: 0.55,
+  validating: 0.5,
+  drawing: 0.6,
   saving: 0.7,
   exporting: 0.8,
   uploading: 0.9,
@@ -74,7 +85,51 @@ export const claimJob = mutation({
         });
         continue;
       }
+      const project = await ctx.db.get(job.projectId);
+      if (!project) {
+        await failInternal(ctx, job, { code: "NOT_FOUND", message: "the project was deleted" });
+        continue;
+      }
+      // Reserve the revision number once, so the drawing's title block and the history agree.
+      let revisionNumber = job.revisionNumber;
+      if (revisionNumber === undefined) {
+        const last = await ctx.db
+          .query("designRevisions")
+          .withIndex("by_project_number", (q) => q.eq("projectId", project._id))
+          .order("desc")
+          .first();
+        revisionNumber = Math.max(project.revisionCounter ?? 0, last?.number ?? 0) + 1;
+        await ctx.db.patch(project._id, { revisionCounter: revisionNumber });
+      }
+      let parent = null;
+      if (job.type === "cad_modify" && job.parentRevisionId) {
+        const rev = await ctx.db.get(job.parentRevisionId);
+        const native = rev
+          ? (
+              await ctx.db
+                .query("artifacts")
+                .withIndex("by_revision", (q) => q.eq("revisionId", rev._id))
+                .collect()
+            ).find((a) => a.kind === "native" && a.status === "ready")
+          : undefined;
+        const parentSpec = rev ? await ctx.db.get(rev.specificationId) : null;
+        if (!rev || !native || !parentSpec) {
+          await failInternal(ctx, job, {
+            code: "PARENT_UNAVAILABLE",
+            message: "the parent revision's native design file is missing",
+          });
+          continue;
+        }
+        parent = {
+          revisionId: rev._id,
+          number: rev.number,
+          nativeKey: native.storageKey,
+          spec: parentSpec.spec,
+          features: rev.features ?? null,
+        };
+      }
       await ctx.db.patch(job._id, {
+        revisionNumber,
         status: "running",
         stage: "starting",
         progress: 0.05,
@@ -91,9 +146,13 @@ export const claimJob = mutation({
       return {
         jobId: job._id,
         projectId: job.projectId,
+        type: job.type,
         attempt: job.attempt + 1,
         spec: spec?.spec ?? null,
         meshQuality: job.meshQuality ?? "standard",
+        revisionNumber,
+        projectName: project.name,
+        parent,
       };
     }
   },
@@ -133,7 +192,10 @@ export const completeJob = mutation({
     jobId: v.id("designJobs"),
     engineVersion: v.string(),
     parameters: v.array(revisionParameter),
-    commands: v.array(v.object({ command: v.string(), params: v.any() })),
+    commands: v.array(operationRecord),
+    operations: v.array(operationRecord),
+    features: v.array(featureRef),
+    inspection: v.optional(bodyInspection),
     measured: v.object({
       volumeMm3: v.number(),
       bboxMin: v.array(v.number()),
@@ -143,7 +205,7 @@ export const completeJob = mutation({
     validation: v.object({ status: validationStatus, findings: v.array(finding) }),
     files: v.array(
       v.object({
-        kind: v.union(v.literal("native"), v.literal("glb"), v.literal("step"), v.literal("stl")),
+        kind: artifactKind,
         storageKey: v.string(),
         bytes: v.number(),
         sha256: v.string(),
@@ -161,6 +223,7 @@ export const completeJob = mutation({
       if (!f.storageKey.startsWith(`projects/${job.projectId}/jobs/${job._id}/`)) {
         throw appError("FORBIDDEN", "artifact key outside this job's folder");
       }
+      if (f.kind === "attachment") throw appError("INVALID_INPUT", "a job cannot produce uploads");
     }
     if (!a.files.some((f) => f.kind === "native"))
       throw appError("INVALID_INPUT", "no native design file");
@@ -177,21 +240,31 @@ export const completeJob = mutation({
         documentType: "mechanical_part",
         engine: "solidcraft",
       }));
-    const last = await ctx.db
-      .query("designRevisions")
-      .withIndex("by_project_number", (q) => q.eq("projectId", project._id))
-      .order("desc")
-      .first();
+    let number = job.revisionNumber;
+    if (number === undefined) {
+      const last = await ctx.db
+        .query("designRevisions")
+        .withIndex("by_project_number", (q) => q.eq("projectId", project._id))
+        .order("desc")
+        .first();
+      number = (last?.number ?? 0) + 1;
+    }
+    const operation =
+      job.type === "cad_modify" ? "modify" : job.parentRevisionId ? "rebuild" : "create";
     const revisionId = await ctx.db.insert("designRevisions", {
       projectId: project._id,
       documentId,
       ...(job.parentRevisionId ? { parentRevisionId: job.parentRevisionId } : {}),
-      number: (last?.number ?? 0) + 1,
-      operation: job.parentRevisionId ? "modify" : "create",
+      number,
+      operation,
       specificationId: job.specificationId,
       jobId: job._id,
       parameters: a.parameters,
       commands: a.commands,
+      operations: a.operations,
+      features: a.features,
+      ...(a.inspection ? { inspection: a.inspection } : {}),
+      ...(job.change ? { change: job.change } : {}),
       engineVersion: a.engineVersion,
       validationStatus: a.validation.status,
       measured: a.measured,
@@ -218,13 +291,19 @@ export const completeJob = mutation({
     await ctx.db.insert("validationReports", {
       projectId: project._id,
       revisionId,
-      validationType: "measurement",
+      validationType: "design",
       result: a.validation.status,
       errorCount: a.validation.findings.filter((f) => f.severity === "error").length,
       findings: a.validation.findings,
       executedAt: now,
     });
-    await ctx.db.patch(documentId, { currentRevisionId: revisionId });
+    // Rollback (§12): a revision that failed validation is kept for inspection but never
+    // becomes current; the last good revision stays live.
+    const failed = a.validation.status === "validation_failed";
+    if (!failed) {
+      await ctx.db.patch(documentId, { currentRevisionId: revisionId });
+      await supersedeStaleProposals(ctx, project._id, revisionId);
+    }
     await ctx.db.patch(job._id, {
       status: "completed",
       stage: "completed",
@@ -233,24 +312,47 @@ export const completeJob = mutation({
       completedAt: now,
       log: [
         ...job.log,
-        { at: now, stage: "completed", message: `revision saved (${a.validation.status})` },
+        {
+          at: now,
+          stage: "completed",
+          message: `revision ${number} saved (${a.validation.status})${failed ? "; not made current" : ""}`,
+        },
       ],
     });
     await ctx.db.patch(project._id, {
-      status: "ready",
-      currentRevisionId: revisionId,
+      status: failed ? (project.currentRevisionId ? "ready" : "failed") : "ready",
+      ...(failed ? {} : { currentRevisionId: revisionId }),
       updatedAt: now,
     });
-    const rev = await ctx.db.get(revisionId);
     const size = a.measured.bboxMax.map((mx, i) => +(mx - (a.measured.bboxMin[i] ?? 0)).toFixed(3));
+    const verb =
+      operation === "modify" ? "modified in place" : operation === "rebuild" ? "rebuilt" : "built";
+    const mass =
+      a.inspection?.massG !== undefined
+        ? `, ${a.inspection.massG.toFixed(1)} g (${a.inspection.material})`
+        : "";
+    const errors = a.validation.findings.filter((f) => f.severity === "error");
+    const warnings = a.validation.findings.filter((f) => f.severity === "warning");
     await postSystemMessage(
       ctx,
       project._id,
-      a.validation.status === "geometry_validated"
-        ? `Revision ${rev?.number} built by the engine and measured: ${size.join(" × ")} mm, ${a.measured.volumeMm3.toFixed(1)} mm³. Dimensions match the specification (geometry validated, not engineering-reviewed).`
-        : `Revision ${rev?.number} was built, but measurement does not match the specification. See the validation panel.`,
+      failed
+        ? `Revision ${number} was ${verb}, but validation failed: ${errors
+            .map((f) => f.message)
+            .join("; ")
+            .slice(
+              0,
+              600,
+            )}. It was NOT made current${project.currentRevisionId ? "; the previous revision stays live" : ""}.`
+        : a.validation.status === "requires_engineering_review"
+          ? `Revision ${number} ${verb} and measured: ${size.join(" × ")} mm, ${a.measured.volumeMm3.toFixed(1)} mm³${mass}. Some checks need engineering review: ${warnings
+              .map((f) => f.message)
+              .join("; ")
+              .slice(0, 600)}`
+          : `Revision ${number} ${verb} and measured: ${size.join(" × ")} mm, ${a.measured.volumeMm3.toFixed(1)} mm³${mass}. Every deterministic check passed (geometry validated, not engineering-reviewed).`,
       { jobId: job._id },
     );
+    if (failed) await maybeScheduleRepair(ctx, job, "VALIDATION_FAILED");
     return { revisionId };
   },
 });
@@ -281,9 +383,12 @@ async function failInternal(
     await postSystemMessage(
       ctx,
       project._id,
-      status === "cancelled" ? "Build cancelled." : `The build failed: ${error.message}`,
+      status === "cancelled"
+        ? "Build cancelled. Nothing changed."
+        : `The ${job.type === "cad_modify" ? "modification" : "build"} failed and nothing changed${project.currentRevisionId ? "; the current revision stays live" : ""}: ${error.message}`,
       status === "failed" ? { jobId: job._id, error } : { jobId: job._id },
     );
+    if (status === "failed") await maybeScheduleRepair(ctx, job, error.code);
   }
 }
 

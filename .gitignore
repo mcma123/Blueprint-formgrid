@@ -36,3 +36,6 @@ Thumbs.db
 
 # real SeaweedFS credentials
 infrastructure/compose/seaweedfs-s3.json
+
+# engine spikes
+**/.spike/

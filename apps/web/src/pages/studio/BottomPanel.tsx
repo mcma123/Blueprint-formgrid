@@ -7,8 +7,9 @@ import { relativeTime } from "../../lib/format";
 import { errorText } from "../../lib/errors";
 import { cn } from "../../lib/cn";
 import type { JobDoc, RevisionDetail, RevisionSummary } from "./types";
+import { GROUP_LABEL, OPERATION_LABEL, validationLabel, validationTone } from "./labels";
 
-export type BottomTab = "jobs" | "revisions" | "operations" | "errors";
+export type BottomTab = "timeline" | "jobs" | "revisions" | "operations" | "errors";
 
 const ACTIVE = new Set(["queued", "running", "validating", "exporting"]);
 
@@ -129,6 +130,7 @@ export function BottomPanel({
         onChange={onTab}
         className="border-b border-[var(--ws-border)] px-2"
         items={[
+          { id: "timeline", label: "Feature timeline" },
           { id: "jobs", label: `Jobs${jobs?.some((j) => ACTIVE.has(j.status)) ? " ●" : ""}` },
           { id: "revisions", label: `Revisions (${revisions?.length ?? 0})` },
           { id: "operations", label: "Operation log" },
@@ -159,14 +161,16 @@ export function BottomPanel({
                     )}
                   >
                     <span className="data w-10">#{r.number}</span>
-                    <span className="w-16 text-[var(--ws-muted)]">{r.operation}</span>
+                    <span className="w-28 text-[var(--ws-muted)]">
+                      {OPERATION_LABEL[r.operation] ?? r.operation}
+                    </span>
                     <span
                       className={cn(
-                        "label-tech w-36 text-[9.5px]",
-                        r.validationStatus === "geometry_validated" ? "text-ok" : "text-err",
+                        "label-tech w-44 text-[9.5px]",
+                        validationTone(r.validationStatus),
                       )}
                     >
-                      {r.validationStatus.replace("_", " ")}
+                      {validationLabel(r.validationStatus)}
                     </span>
                     <span className="data text-[11px] text-[var(--ws-muted)]">
                       {r.measured.bboxMax
@@ -186,14 +190,44 @@ export function BottomPanel({
             </ul>
           ) : (
             <p className="p-4 text-[12px] text-[var(--ws-muted)]">
-              No revisions yet. Restoring and comparing revisions arrives in Phase 2; you can
-              already view any revision here.
+              No revisions yet. Restore and compare live in the History mode.
+            </p>
+          ))}
+        {tab === "timeline" &&
+          (viewed ? (
+            viewed.features?.length ? (
+              <ol
+                className="flex flex-wrap items-stretch gap-1.5 p-4"
+                aria-label="Feature timeline"
+              >
+                {viewed.features.map((f, i) => (
+                  <li
+                    key={`${f.id}-${i}`}
+                    className="min-w-24 border border-[var(--ws-border)] bg-[var(--ws-raised)] px-2.5 py-1.5"
+                  >
+                    <p className="label-tech text-[8.5px] text-[var(--ws-muted)]">
+                      {GROUP_LABEL[f.group] ?? f.group}
+                    </p>
+                    <p className="data text-[11.5px]">{f.name}</p>
+                    <p className="data text-[9.5px] text-[var(--ws-muted)]">engine #{f.id}</p>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="p-4 text-[12px] text-[var(--ws-muted)]">
+                Revision {viewed.number} predates the stored feature map; its features are listed in
+                the operation log.
+              </p>
+            )
+          ) : (
+            <p className="p-4 text-[12px] text-[var(--ws-muted)]">
+              The engine's feature timeline of the viewed revision appears here.
             </p>
           ))}
         {tab === "operations" &&
           (viewed ? (
             <ol className="data space-y-0.5 p-4 text-[10.5px]">
-              {viewed.commands.map((c, i) => (
+              {(viewed.operations ?? viewed.commands).map((c, i) => (
                 <li key={i} className="truncate" title={JSON.stringify(c.params)}>
                   <span className="text-[var(--ws-muted)]">{String(i + 1).padStart(2, "0")}</span>{" "}
                   <span className="text-[var(--ws-accent)]">{c.command}</span>{" "}

@@ -53,6 +53,8 @@ async function completeAsWorker(t: ReturnType<typeof setup>, projectId: Id<"proj
     engineVersion: "0.69.1",
     parameters: [{ name: "part_length", key: "length", valueMm: 100 }],
     commands: [{ command: "solid.box", params: { length: 1 } }],
+    operations: [{ command: "solid.box", params: { length: 1 } }],
+    features: [{ group: "body", id: 1, name: "Box1" }],
     measured: { volumeMm3: 1, bboxMin: [0, 0, 0], bboxMax: [100, 75, 35], bodyCount: 1 },
     validation: {
       status: "geometry_validated",
@@ -197,6 +199,8 @@ describe("worker API", () => {
         engineVersion: "0.69.1",
         parameters: [],
         commands: [],
+        operations: [],
+        features: [],
         measured: { volumeMm3: 6, bboxMin: [0, 0, 0], bboxMax: [1, 2, 3], bodyCount: 1 },
         validation: { status: "geometry_validated", findings: [] },
         files: [

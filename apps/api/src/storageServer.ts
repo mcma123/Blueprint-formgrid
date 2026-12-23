@@ -32,6 +32,7 @@ const MIME: Record<string, string> = {
   ".webp": "image/webp",
   ".pdf": "application/pdf",
   ".svg": "image/svg+xml",
+  ".dxf": "image/vnd.dxf",
 };
 
 function send(res: ServerResponse, status: number, body: object): void {

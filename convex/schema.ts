@@ -60,6 +60,62 @@ export const revisionParameter = v.object({
   name: v.string(),
   key: v.string(),
   valueMm: v.number(),
+  group: v.optional(v.string()),
+});
+
+export const featureGroup = v.union(
+  v.literal("body"),
+  v.literal("shell"),
+  v.literal("holes"),
+  v.literal("vents"),
+);
+
+/** Engine timeline features of a revision, by group, so a later edit can remove a group. */
+export const featureRef = v.object({ group: featureGroup, id: v.number(), name: v.string() });
+
+export const operationRecord = v.object({ command: v.string(), params: v.any() });
+
+/** Engine `measure` of the part's body: topology counts, area and (with a material) mass. */
+export const bodyInspection = v.object({
+  areaMm2: v.number(),
+  faces: v.number(),
+  edges: v.number(),
+  vertices: v.number(),
+  faceTypes: v.record(v.string(), v.number()),
+  centerOfMass: v.array(v.number()),
+  material: v.optional(v.string()),
+  densityGPerCm3: v.optional(v.number()),
+  massG: v.optional(v.number()),
+});
+
+export const artifactKind = v.union(
+  v.literal("native"),
+  v.literal("glb"),
+  v.literal("step"),
+  v.literal("stl"),
+  v.literal("drawing_svg"),
+  v.literal("drawing_svg_blueprint"),
+  v.literal("drawing_pdf"),
+  v.literal("drawing_dxf"),
+  v.literal("attachment"),
+);
+
+/** Parameter-level summary of a change, as the backend computed it (design-schema diff). */
+export const changeSummary = v.object({
+  typeChanged: v.boolean(),
+  fromType: v.string(),
+  toType: v.string(),
+  changes: v.array(
+    v.object({
+      key: v.string(),
+      group: v.string(),
+      from: v.optional(v.number()),
+      to: v.optional(v.number()),
+    }),
+  ),
+  addedGroups: v.array(v.string()),
+  removedGroups: v.array(v.string()),
+  materialChanged: v.boolean(),
 });
 
 export default defineSchema({
@@ -81,6 +137,8 @@ export default defineSchema({
     currentRevisionId: v.optional(v.id("designRevisions")),
     currentJobId: v.optional(v.id("designJobs")),
     meshQuality: v.optional(meshQuality),
+    /** Last revision number handed out (builds reserve theirs when they start, §5.8). */
+    revisionCounter: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index("by_owner_archived_updated", ["ownerId", "archived", "updatedAt"])
@@ -109,12 +167,24 @@ export default defineSchema({
     documentId: v.id("designDocuments"),
     parentRevisionId: v.optional(v.id("designRevisions")),
     number: v.number(),
-    operation: v.union(v.literal("create"), v.literal("modify"), v.literal("restore")),
+    operation: v.union(
+      v.literal("create"),
+      v.literal("modify"),
+      v.literal("rebuild"),
+      v.literal("restore"),
+    ),
     specificationId: v.id("designSpecifications"),
     jobId: v.id("designJobs"),
     parameters: v.array(revisionParameter),
-    /** Engine commands as run, so the revision is reproducible (§5.8). */
-    commands: v.array(v.object({ command: v.string(), params: v.any() })),
+    /** From-scratch engine recipe: replays this revision in an empty design (§5.8). */
+    commands: v.array(operationRecord),
+    /** What actually ran for this revision (the diff for a modification). */
+    operations: v.optional(v.array(operationRecord)),
+    features: v.optional(v.array(featureRef)),
+    inspection: v.optional(bodyInspection),
+    change: v.optional(changeSummary),
+    /** A restore points at the revision whose files and state it reinstates. */
+    restoredFromRevisionId: v.optional(v.id("designRevisions")),
     engineVersion: v.string(),
     validationStatus,
     measured: v.object({
@@ -146,13 +216,19 @@ export default defineSchema({
     questions: v.optional(v.array(v.string())),
     /** Assumptions the agent made, shown separately from requirements (§10). */
     assumptions: v.optional(v.array(v.string())),
+    /** A change the agent proposed against the current revision (§12, 2.1.2). */
+    proposalId: v.optional(v.id("proposedChanges")),
+    /** 0 for a user turn; n for the agent's nth bounded repair attempt (§12 step 14). */
+    repairAttempt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_conversation", ["conversationId", "createdAt"]),
 
   designJobs: defineTable({
     projectId: v.id("projects"),
     ownerId: v.id("users"),
-    type: v.literal("cad_generate"),
+    type: v.union(v.literal("cad_generate"), v.literal("cad_modify")),
+    /** Revision number reserved for this job's result (title block, history). */
+    revisionNumber: v.optional(v.number()),
     status: jobStatus,
     stage: v.string(),
     progress: v.number(),
@@ -164,6 +240,7 @@ export default defineSchema({
     parentRevisionId: v.optional(v.id("designRevisions")),
     revisionId: v.optional(v.id("designRevisions")),
     messageId: v.optional(v.id("messages")),
+    change: v.optional(changeSummary),
     claimedBy: v.optional(v.string()),
     leaseExpiresAt: v.optional(v.number()),
     cancelRequested: v.boolean(),
@@ -183,13 +260,7 @@ export default defineSchema({
     projectId: v.id("projects"),
     ownerId: v.id("users"),
     revisionId: v.optional(v.id("designRevisions")),
-    kind: v.union(
-      v.literal("native"),
-      v.literal("glb"),
-      v.literal("step"),
-      v.literal("stl"),
-      v.literal("attachment"),
-    ),
+    kind: artifactKind,
     storageKey: v.string(),
     status: v.union(v.literal("pending_upload"), v.literal("ready"), v.literal("rejected")),
     bytes: v.optional(v.number()),
@@ -207,10 +278,44 @@ export default defineSchema({
   validationReports: defineTable({
     projectId: v.id("projects"),
     revisionId: v.id("designRevisions"),
-    validationType: v.literal("measurement"),
+    validationType: v.union(v.literal("measurement"), v.literal("design")),
     result: validationStatus,
     errorCount: v.number(),
     findings: v.array(finding),
     executedAt: v.number(),
+    /**
+     * The validation agent's explanation (§11.5). Advisory only: the result above comes from
+     * the deterministic checks and is never changed by it.
+     */
+    explanation: v.optional(
+      v.object({
+        summary: v.string(),
+        items: v.array(
+          v.object({ check: v.string(), explanation: v.string(), proposedFix: v.string() }),
+        ),
+        model: v.string(),
+        createdAt: v.number(),
+      }),
+    ),
   }).index("by_revision", ["revisionId"]),
+
+  /** A change proposed against a revision, waiting for the user (§5.3 pending changes). */
+  proposedChanges: defineTable({
+    projectId: v.id("projects"),
+    baseRevisionId: v.id("designRevisions"),
+    spec: v.any(),
+    change: changeSummary,
+    summary: v.string(),
+    source: v.union(v.literal("agent"), v.literal("manual")),
+    messageId: v.optional(v.id("messages")),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("applied"),
+      v.literal("discarded"),
+      v.literal("superseded"),
+    ),
+    jobId: v.optional(v.id("designJobs")),
+    createdAt: v.number(),
+    decidedAt: v.optional(v.number()),
+  }).index("by_project_status", ["projectId", "status"]),
 });

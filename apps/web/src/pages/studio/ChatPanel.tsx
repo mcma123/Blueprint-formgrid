@@ -7,6 +7,7 @@ import { checkAttachment, useUploadAttachment } from "../../lib/startDesign";
 import { errorText } from "../../lib/errors";
 import { bytes } from "../../lib/format";
 import { cn } from "../../lib/cn";
+import { ChangeTable } from "./labels";
 
 /** AI conversation (§5.3 left panel): history, clarifications, assumptions, honest errors. */
 export function ChatPanel({
@@ -125,6 +126,12 @@ export function ChatPanel({
                   </ul>
                 </details>
               )}
+              {m.proposalId && <ProposalCard proposalId={m.proposalId} onOpenJob={onOpenJob} />}
+              {m.repairAttempt ? (
+                <p className="label-tech mt-1 text-[9px] text-warn">
+                  Automatic repair attempt {m.repairAttempt} of 1
+                </p>
+              ) : null}
               {m.error && (
                 <p className="mt-2 flex gap-2 border border-err/40 bg-err/10 p-2.5 text-[12px] text-err">
                   <AlertTriangle size={14} className="mt-0.5 shrink-0" />
@@ -134,7 +141,7 @@ export function ChatPanel({
                   </span>
                 </p>
               )}
-              {m.jobId && (
+              {m.jobId && !m.proposalId && (
                 <button
                   onClick={() => onOpenJob(m.jobId!)}
                   className="label-tech mt-2 text-[9.5px] text-[var(--ws-accent)] hover:underline"
@@ -226,6 +233,87 @@ export function ChatPanel({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/** A change the agent proposed: the backend's diff, applied only when the user says so. */
+function ProposalCard({
+  proposalId,
+  onOpenJob,
+}: {
+  proposalId: Id<"proposedChanges">;
+  onOpenJob: (id: Id<"designJobs">) => void;
+}) {
+  const p = useQuery(api.proposals.get, { proposalId });
+  const apply = useMutation(api.proposals.apply);
+  const discard = useMutation(api.proposals.discard);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!p) return null;
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(errorText(e).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pending = p.status === "pending" && !p.stale;
+  return (
+    <div
+      className={cn(
+        "mt-2 border p-3",
+        pending
+          ? "border-[var(--ws-accent)]/60 bg-[var(--ws-raised)]"
+          : "border-[var(--ws-border)]",
+      )}
+    >
+      <p className="label-tech mb-2 text-[9.5px] text-[var(--ws-accent)]">
+        {p.change.typeChanged ? "Proposed rebuild" : "Proposed change"} to revision {p.baseNumber}
+        {p.status !== "pending" ? ` · ${p.status}` : p.stale ? " · out of date" : ""}
+      </p>
+      <ChangeTable change={p.change} />
+      {pending && (
+        <div className="mt-3 flex gap-2">
+          <button
+            disabled={busy}
+            onClick={() => void run(() => apply({ proposalId }))}
+            className="label-tech h-7 bg-[var(--ws-accent)] px-3 text-[9.5px] text-[var(--ws-bg)] disabled:opacity-40"
+          >
+            Apply change
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => void run(() => discard({ proposalId }))}
+            className="label-tech h-7 border border-[var(--ws-border)] px-3 text-[9.5px] disabled:opacity-40"
+          >
+            Discard
+          </button>
+        </div>
+      )}
+      {p.stale && p.status === "pending" && (
+        <p className="mt-2 text-[11.5px] text-warn">
+          The design changed since this was proposed. Ask again so the change starts from the
+          current revision.
+        </p>
+      )}
+      {p.jobId && (
+        <button
+          onClick={() => onOpenJob(p.jobId!)}
+          className="label-tech mt-2 text-[9.5px] text-[var(--ws-accent)] hover:underline"
+        >
+          View job →
+        </button>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-[11.5px] text-err">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

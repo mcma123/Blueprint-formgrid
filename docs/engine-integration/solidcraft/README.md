@@ -61,3 +61,38 @@ Under `LICENSE-BRAND`, the SolidCraft name, logo and icon artwork need written p
 - `mcp-tools-schemas.json`: MCP `tools/list` with `--all-tools`
 - `spikes/mcp_probe.py`: stdlib MCP client used for the checks above
 - `../../../packages/cad-adapter/fixtures/reference/*.json`: reference command scripts
+
+## Phase 2 findings (2026-12-23, SolidCraft 0.69.1, verified in tests)
+
+Verified by `packages/cad-adapter/test/modify.integration.test.ts` against the installed engine.
+
+| Capability                     | Commands                                                                                                                                                                                                                                                       | Result                                                                                |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Edit a saved design in place   | `open`, `set_parameter`                                                                                                                                                                                                                                        | Ø20 → Ø35 shaft: exact analytic volume; hole positions follow parameter expressions   |
+| Add features to a saved design | `batch` (validates all steps, rolls back)                                                                                                                                                                                                                      | 4 holes added: exact volume, centres confirmed by `body_topology`                     |
+| Remove features                | `timeline.delete {features: [names]}`, then `parameters.delete {name}`                                                                                                                                                                                         | Plate back to 30 000 mm³                                                              |
+| Feature ids per step           | `batch` result `results[i].feature` / `.name`                                                                                                                                                                                                                  | Stored per revision as the feature map                                                |
+| Material and mass              | `material.assign`, `material.list`; `measure {body}` without `summary`                                                                                                                                                                                         | `mass_g`, `density_g_cm3`, `area_mm2`, `center_of_mass`, `face_types`, edges/vertices |
+| Drawings                       | `drawing.create`, `drawing.view.standard`, `drawing.view.edit {visual_style: visible_hidden}`, `drawing.dimension.from_model`, `drawing.view.section`, `drawing.note.add`, `drawing.properties.set`, `drawing.revision.add`, `drawing.check`, `drawing.export` | ISO A3 sheet; SVG/PDF/DXF exported; drawing saved inside the `.sc`                    |
+| View layout                    | `drawing.view.inspect` → `boundary_mm`, `choices.scale`                                                                                                                                                                                                        | Used to fit section A–A without overlap                                               |
+
+Behaviour to know:
+
+- **`enabled: false` in `commands --schemas` is often state, not capability.** 110 drawing
+  commands report "open a drawing first", 144 sketch commands "no sketch is being edited". Only
+  reasons starting "not supported yet (issue …)" mean the build lacks the command. The registry
+  (cache file `solidcraft-<v>.commands.v2.json`) now blocks only those; state-dependent commands go
+  to the engine, which refuses them itself when the state is wrong.
+- **Not supported in 0.69.1:** `drawing.dimension.suggest/tidy/chain`, `drawing.hole_callout`,
+  `drawing.centre_line`, `drawing.parts_list`, `drawing.view.pictorial` and more (issue numbers in
+  `commands-schemas.json`). Hole positions are therefore given as a note with engine-measured
+  centres instead of chained dimensions.
+- **Saving to a new path renames the design after the file.** The title block's "Title" reads the
+  design name, so the adapter renames the root component after the first save and saves again
+  (`CadSession.saveNamed`); the name then survives reopening.
+- **SVG text is drawn as outlines.** Each dimension is a `<g data-kind="dimension">`; PDF keeps
+  real text by default.
+- **Isometric + section on one A3 sheet overlapped** (`drawing.check` → `overlapping_views`). The
+  generator places front/side/top only and puts section A–A in the free quadrant.
+- `drawing.properties.set` accepts only the design-property keys (`part_number`, `revision`,
+  `description`, `organization`, …); unknown keys are refused, not ignored.

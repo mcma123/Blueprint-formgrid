@@ -9,3 +9,5 @@ export * from "./schemas.js";
 export * from "./session.js";
 export * from "./translator.js";
 export * from "./pipeline.js";
+export * from "./drawing.js";
+export * from "./materials.js";

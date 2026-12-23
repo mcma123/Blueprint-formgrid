@@ -152,7 +152,25 @@ body {
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
 
+/* 2D ↔ 3D and mode changes: a short fade with a slight blueprint-grid drift (§3.4). */
+@keyframes mode-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.mode-enter {
+  animation: mode-enter 220ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .mode-enter {
+    animation: none;
+  }
   .draw {
     animation: none;
     stroke-dashoffset: 0;

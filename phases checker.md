@@ -22,7 +22,7 @@
 |---|---|---|---|---|---|
 | 0 | Discovery, research & foundations | In progress | 2026-12-22 | | All 60 tasks done; 2 exit-gate items wait on commit + CI run |
 | 1 | Functional proof of concept (mechanical MVP) | In progress | 2026-12-22 | | Engine pipeline proven live (smoke 15/15). Open: LLM key (AC2/AC3), browser check (AC6), Docker (AC15) |
-| 2 | Parametric design & technical drawings | Not started | | | |
+| 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Engine + backend verified (13 real-engine tests, 26 backend tests). Open: browser check of the new UI, LLM key (2.1.3, 2.7.11), live smoke run |
 | 3 | Architectural BIM | Not started | | | |
 | 4 | Advanced engineering workflows | Not started | | | |
 | 5 | Collaboration & commercial readiness | Not started | | | |
@@ -309,86 +309,123 @@
 
 **Goal:** Conversational and direct editing of existing models, revisions, drawings and deterministic validation (§23 Phase 2).
 
+> Design recorded in ADR-007. Engine behaviour verified on SolidCraft 0.69.1 (`packages/cad-adapter/test/modify.integration.test.ts`); backend flows in `tests/convex/revisions.test.ts`; UI logic in `apps/web/test/phase2.test.tsx`.
+
 ### 2.1 Conversational modification
-- [ ] 2.1.1 Modification requests run against the current revision, not a rebuild from scratch (§12)
-- [ ] 2.1.2 Parameter diff produced and shown as a pending change before it is applied
+- [x] 2.1.1 Modification requests run against the current revision, not a rebuild from scratch (§12)
+  > `modifyFromSpec` opens the parent `.sc` and applies only the diff (set parameters, delete or add feature groups). Real engine: the shaft edit ran `open → set_parameter`, nothing rebuilt. A part-type change is planned as an explicit *rebuild* and labelled so.
+- [x] 2.1.2 Parameter diff produced and shown as a pending change before it is applied
+  > Agent specs become `proposedChanges` with the backend's diff; Apply/Discard in the chat; stale proposals are superseded. The Parameters editor shows the same diff live.
 - [ ] 2.1.3 Examples verified: "increase shaft diameter by 15 mm", "add four mounting holes"
+  > Both changes verified **on the engine** (Ø20→Ø35 exact volume; 4 holes added in place, centres measured). Open: the language model's reading of these sentences needs a provider key (same blocker as 1.11.2–4).
 
 ### 2.2 Editable properties
-- [ ] 2.2.1 Parameter editing in the right panel triggers a modification job
-- [ ] 2.2.2 Unit-aware inputs (mm/m) with conversion rules
+- [x] 2.2.1 Parameter editing in the right panel triggers a modification job
+  > Parameters tab edits the current revision (`specifications.modifyParameters`, guarded by `baseRevisionId`) → `cad_modify` job. Tested in backend and jsdom.
+- [x] 2.2.2 Unit-aware inputs (mm/m) with conversion rules
+  > mm, cm, m, in per field through `units.ts`; switching unit converts the shown number. 0.13 m → 130 mm verified in backend and UI tests.
 
 ### 2.3 Revision management (§5.8)
-- [ ] 2.3.1 Every completed modification creates a reproducible revision
-- [ ] 2.3.2 View previous revisions
-- [ ] 2.3.3 Restore a revision
-- [ ] 2.3.4 Inspect what changed (parameter and operation diff)
-- [ ] 2.3.5 Duplicate a revision
-- [ ] 2.3.6 Compare design parameters between revisions
-- [ ] 2.3.7 Review the AI-generated operations for each revision
-- [ ] 2.3.8 Exports linked to a specific revision
-- [ ] 2.3.9 Stale-artifact protection: older renders never shown as the latest (§14.4)
+- [x] 2.3.1 Every completed modification creates a reproducible revision
+  > Each revision stores the diff it ran (`operations`), the full replay recipe (`commands`), the feature map, spec, engine version and files.
+- [x] 2.3.2 View previous revisions
+- [x] 2.3.3 Restore a revision
+  > A new revision referencing the same immutable files (identical checksums); refused for failed revisions, the current one and during a build.
+- [x] 2.3.4 Inspect what changed (parameter and operation diff)
+- [x] 2.3.5 Duplicate a revision
+  > Into a new project; the engine rebuilds it from the revision's spec (re-measured).
+- [x] 2.3.6 Compare design parameters between revisions
+- [x] 2.3.7 Review the AI-generated operations for each revision
+  > History shows the agent's summary, the engine operations run and the replay recipe; the LLM never writes engine commands.
+- [x] 2.3.8 Exports linked to a specific revision
+- [x] 2.3.9 Stale-artifact protection: older renders never shown as the latest (§14.4)
+  > Drawings regenerated per revision; files are per-revision; failed revisions never become current; edits and proposals carry their base revision; the viewport names the revision it shows and warns while a newer one builds.
 
 ### 2.4 Feature timeline & logs
 - [ ] 2.4.1 Parametric feature timeline in the bottom panel
-- [ ] 2.4.2 Operation log
-- [ ] 2.4.3 Job error panel
+  > Built (engine feature names and ids, grouped). PENDING: visual browser check.
+- [x] 2.4.2 Operation log
+- [x] 2.4.3 Job error panel
 
 ### 2.5 Geometry measurement & inspection
 - [ ] 2.5.1 Measurement tool in the viewport (distance, angle, bounding box)
-- [ ] 2.5.2 Engine-side measurement used as the source of truth
-- [ ] 2.5.3 Part inspection: topology, volume, mass from material density
+  > Built; distance/angle maths unit-tested in CAD mm; bounding box from the engine. PENDING: browser check of picking.
+- [x] 2.5.2 Engine-side measurement used as the source of truth
+  > Mesh picks are labelled; engine values are the reference everywhere.
+- [x] 2.5.3 Part inspection: topology, volume, mass from material density
+  > Engine `measure`: faces/edges/vertices, face types, area, centre of mass; mass from engine library density only (aluminium plate: exact).
 
 ### 2.6 Technical drawings (§14.2)
-- [ ] 2.6.1 Orthographic views derived from geometry (SVG)
-- [ ] 2.6.2 Dimensions, labels, object IDs
-- [ ] 2.6.3 Line weights and dashed hidden lines where available
-- [ ] 2.6.4 Title block with scale, revision information and annotations
-- [ ] 2.6.5 Section views where supported
-- [ ] 2.6.6 PDF/SVG/DXF drawing export (each verified before it is advertised)
+- [x] 2.6.1 Orthographic views derived from geometry (SVG)
+  > Engine drawing module (front, side, top), regenerated for every revision.
+- [x] 2.6.2 Dimensions, labels, object IDs
+  > Dimensions from model features; hole note with engine-measured centres; part number. Auto-dimension commands are "not supported yet" in 0.69.1 (documented).
+- [x] 2.6.3 Line weights and dashed hidden lines where available
+- [x] 2.6.4 Title block with scale, revision information and annotations
+- [x] 2.6.5 Section views where supported
+  > Section A–A placed by a layout computed from the engine's view boundaries; `drawing.check` must report no overlap.
+- [x] 2.6.6 PDF/SVG/DXF drawing export (each verified before it is advertised)
+  > Signatures and checksums verified per file; blueprint-paper SVG too.
 - [ ] 2.6.7 2D Blueprint workspace mode
+  > Built (pan/zoom, paper choice, downloads). PENDING: visual browser check.
 
 ### 2.7 Deterministic validation (§13, packages/geometry-validation)
-- [ ] 2.7.1 Invalid geometry / invalid topology
-- [ ] 2.7.2 Negative or missing dimensions
-- [ ] 2.7.3 Unit mismatches
-- [ ] 2.7.4 Broken constraints
-- [ ] 2.7.5 Intersecting components / unexpected gaps
-- [ ] 2.7.6 Components outside the design boundary
-- [ ] 2.7.7 Requested vs actual dimensions
-- [ ] 2.7.8 Missing required objects
-- [ ] 2.7.9 Export failures
-- [ ] 2.7.10 Validation states: Draft, Geometry validated, Validation failed, Requires engineering review, Professionally reviewed (only with real review records)
+- [x] 2.7.1 Invalid geometry / invalid topology
+- [x] 2.7.2 Negative or missing dimensions
+- [x] 2.7.3 Unit mismatches
+- [x] 2.7.4 Broken constraints
+- [x] 2.7.5 Intersecting components / unexpected gaps
+  > Single-part designs: reported as not applicable, honestly; pairwise checks come with assemblies (Phase 4).
+- [x] 2.7.6 Components outside the design boundary
+- [x] 2.7.7 Requested vs actual dimensions
+- [x] 2.7.8 Missing required objects
+- [x] 2.7.9 Export failures
+- [x] 2.7.10 Validation states: Draft, Geometry validated, Validation failed, Requires engineering review, Professionally reviewed (only with real review records)
+  > "Professionally reviewed" is shown and cannot be set until review records exist (Phase 5).
 - [ ] 2.7.11 Validation agent explains findings and proposes fixes; it is never the only validator (§11.5)
+  > Built (`/v1/explain`, advisory text stored beside the unchanged result); tested with a scripted model. PENDING: provider key for a live model.
 - [ ] 2.7.12 Validation workspace mode
+  > Built (state ladder, grouped findings, explain button). PENDING: visual browser check.
 
 ### 2.8 Error recovery
-- [ ] 2.8.1 Bounded repair loop with a maximum attempt count (§12 step 14)
-- [ ] 2.8.2 Rollback to the last good revision on failure
-- [ ] 2.8.3 Explicit failure states shown to the user
+- [x] 2.8.1 Bounded repair loop with a maximum attempt count (§12 step 14)
+  > One agent repair turn for design failures, then an explicit stop; infrastructure failures excluded.
+- [x] 2.8.2 Rollback to the last good revision on failure
+- [x] 2.8.3 Explicit failure states shown to the user
 
 ### 2.9 Export management (§20)
-- [ ] 2.9.1 Export list per revision with checksum and validation status
-- [ ] 2.9.2 Additional verified formats (STL, glTF/GLB, etc.)
-- [ ] 2.9.3 Unverified formats hidden from the UI
+- [x] 2.9.1 Export list per revision with checksum and validation status
+- [x] 2.9.2 Additional verified formats (STL, glTF/GLB, etc.)
+  > STL added (binary size = 84 + 50 × triangles checked); drawings SVG/PDF/DXF.
+- [x] 2.9.3 Unverified formats hidden from the UI
 
 ### 2.10 Viewport completion (§14.1)
 - [ ] 2.10.1 Perspective / orthographic toggle
+  > Built (Phase 1). PENDING: browser check.
 - [ ] 2.10.2 Hide, isolate, transparency
+  > Built. PENDING: browser check.
 - [ ] 2.10.3 Wireframe / shaded modes
+  > Built. PENDING: browser check.
 - [ ] 2.10.4 Section planes where supported
+  > Display clipping per CAD axis (maths unit-tested), labelled as such; engine sections are in the drawing. PENDING: browser check.
 - [ ] 2.10.5 Camera and selection kept across revision updates
+  > Camera framed once, kept for new revisions. PENDING: browser check.
 - [ ] 2.10.6 Smooth 2D↔3D view transitions (reduced-motion aware)
+  > Built (animated camera, mode fade; both off for reduced motion). PENDING: browser check.
 
 ### Phase 2 Exit Gate (§24)
-- [ ] AC7 — User requests a dimensional change
-- [ ] AC8 — The existing model is modified
-- [ ] AC9 — New dimensions measured by the geometry engine
-- [ ] AC10 — A new revision is created
-- [ ] AC11 — User can restore a previous revision
-- [ ] Reference test: plate with mounting holes
-- [ ] Reference test: simple cylindrical component
-- [ ] Design modification tests and revision restoration tests pass
+- [x] AC7 — User requests a dimensional change
+  > Parameters editor and agent proposals; backend tests.
+- [x] AC8 — The existing model is modified
+  > Real engine: parent `.sc` opened and edited in place.
+- [x] AC9 — New dimensions measured by the geometry engine
+- [x] AC10 — A new revision is created
+- [x] AC11 — User can restore a previous revision
+- [x] Reference test: plate with mounting holes
+- [x] Reference test: simple cylindrical component
+- [x] Design modification tests and revision restoration tests pass
+- [ ] Live end-to-end run of the Phase 2 smoke checks (`pnpm smoke:e2e`, AC7–AC11 through worker + backend + engine together)
+  > Script extended and type-checked. PENDING: the local services were stopped by the system for low memory; to be run once they are started again.
 
 ---
 
@@ -683,3 +720,4 @@
 | 2026-12-22 | Phase 0 | Ticked 0.1–0.7 (all 60 tasks) and exit gate items 1, 2, 5. Engine verified: box 100 mm³, enclosure 71,771.49 mm³ = analytic; parametric round trip; STEP/GLB export; MCP sandbox refusal | Claude |
 | 2026-12-22 | Phase 1 | Ticked 91 items incl. AC1, AC4, AC5, AC12–AC14 + both reference tests. Left open with notes: 1.5.9, 1.6.1, 1.7.1, 1.11.2–4, 1.11.8, 1.12.2–5, 1.14.1, AC2, AC3, AC6, AC15 | Claude |
 | 2026-12-23 | Phase 0 | Ticked exit gate "ADRs committed" (first commit 8ec492e on main). CI green still pending a GitHub remote | Claude |
+| 2026-12-23 | Phase 2 | Ticked 47 items incl. AC7–AC11 and both reference tests. Open: 2.1.3 + 2.7.11 (LLM key), 2.4.1, 2.5.1, 2.6.7, 2.7.12, 2.10.x (browser check), live smoke run | Claude |

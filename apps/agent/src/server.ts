@@ -1,11 +1,19 @@
 import { createServer, type Server } from "node:http";
-import { agentTurnRequestSchema, type AgentTurnResponse } from "@formgrid/design-schema";
+import {
+  agentTurnRequestSchema,
+  explainRequestSchema,
+  type AgentTurnResponse,
+} from "@formgrid/design-schema";
 import { runDesignTurn, type DraftGenerator } from "./designAgent.js";
+import { runExplain, type ExplanationGenerator } from "./explainAgent.js";
 
 export interface AgentServerOptions {
   secret: string;
   /** null when no model provider is configured: every turn then answers MODEL_NOT_CONFIGURED. */
   generate: DraftGenerator | null;
+  /** Validation agent; null when no model provider is configured. */
+  explain?: ExplanationGenerator | null;
+  model?: string;
   notConfiguredReason: string;
 }
 
@@ -16,7 +24,7 @@ function timingSafeEqual(a: string, b: string): boolean {
   return d === 0;
 }
 
-/** POST /v1/turn (bearer secret, called only by the Convex backend) and GET /health. */
+/** POST /v1/turn and /v1/explain (bearer secret, called only by the Convex backend), GET /health. */
 export function createAgentServer(opts: AgentServerOptions): Server {
   return createServer(async (req, res) => {
     const reply = (status: number, body: object) => {
@@ -27,7 +35,7 @@ export function createAgentServer(opts: AgentServerOptions): Server {
       reply(200, { ok: true, modelConfigured: opts.generate !== null });
       return;
     }
-    if (req.method !== "POST" || req.url !== "/v1/turn") {
+    if (req.method !== "POST" || (req.url !== "/v1/turn" && req.url !== "/v1/explain")) {
       reply(404, { code: "NOT_FOUND" });
       return;
     }
@@ -51,6 +59,27 @@ export function createAgentServer(opts: AgentServerOptions): Server {
       body = JSON.parse(raw);
     } catch {
       reply(400, { code: "BAD_JSON" });
+      return;
+    }
+    if (req.url === "/v1/explain") {
+      const ex = explainRequestSchema.safeParse(body);
+      if (!ex.success) {
+        reply(400, {
+          kind: "error",
+          code: "BAD_REQUEST",
+          message: "request does not match the explain protocol",
+        });
+        return;
+      }
+      if (!opts.explain) {
+        reply(200, {
+          kind: "error",
+          code: "MODEL_NOT_CONFIGURED",
+          message: opts.notConfiguredReason,
+        });
+        return;
+      }
+      reply(200, await runExplain(ex.data, opts.explain, opts.model ?? "unknown"));
       return;
     }
     const parsed = agentTurnRequestSchema.safeParse(body);

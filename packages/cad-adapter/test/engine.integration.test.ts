@@ -51,7 +51,7 @@ describe.skipIf(!engine)("SolidCraft engine (real)", () => {
   it("discovers the installed command registry", () => {
     expect(registry.size).toBeGreaterThan(1000);
     expect(registry.has("solid.box")).toBe(true);
-    expect(existsSync(join(cache, `solidcraft-${engine!.version}.commands.json`))).toBe(true);
+    expect(existsSync(join(cache, `solidcraft-${engine!.version}.commands.v2.json`))).toBe(true);
   });
 
   it("rejects unknown, disallowed and invalid commands before they reach the engine", () => {

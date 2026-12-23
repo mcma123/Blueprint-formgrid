@@ -9,6 +9,8 @@ import type { AgentTurnRequest } from "@formgrid/design-schema";
 import {
   createAgentServer,
   draftToSpecification,
+  renderExplainPrompt,
+  runExplain,
   MAX_MODEL_CALLS,
   modelReadiness,
   runDesignTurn,
@@ -35,6 +37,7 @@ const piDraft: DesignDraft = {
     ventSlotCount: 6,
     ventSlotWidth: 3,
     ventSlotHeight: 12,
+    material: null,
   },
   requirements: [
     {
@@ -194,5 +197,83 @@ describe("agent HTTP server", () => {
       envVar: "ANTHROPIC_API_KEY",
     });
     expect(modelReadiness("anthropic/claude-sonnet-5-5", { ANTHROPIC_API_KEY: "x" }).ok).toBe(true);
+  });
+});
+
+describe("material in drafts", () => {
+  it("maps a material the user named into the spec, and none otherwise", () => {
+    const withMat = draftToSpecification(
+      { ...piDraft, part: { ...piDraft.part!, material: "Aluminium" } },
+      "electronics_enclosure",
+    );
+    expect(withMat.ok).toBe(true);
+    if (!withMat.ok) return;
+    expect(withMat.spec.materials).toEqual([{ id: "m1", name: "Aluminium", source: "user" }]);
+    expect(withMat.spec.components[0]!.materialId).toBe("m1");
+    const none = draftToSpecification(piDraft, "electronics_enclosure");
+    expect(none.ok && none.spec.materials).toEqual([]);
+  });
+});
+
+describe("validation agent (explain)", () => {
+  const req = {
+    projectName: "Bracket",
+    revisionNumber: 3,
+    status: "validation_failed",
+    findings: [
+      { check: "dimensionX", severity: "info" as const, message: "X size 100 mm matches" },
+      {
+        check: "constraint.minimumThickness",
+        severity: "error" as const,
+        message: "thickness 2 mm breaks the minimumThickness of 3 mm",
+      },
+    ],
+    parameters: { length: 100, width: 60, thickness: 2 },
+  };
+
+  it("explains only reported errors/warnings and keeps the result out of its hands", async () => {
+    const r = await runExplain(
+      req,
+      async () => ({
+        summary: "The plate is thinner than your minimum.",
+        items: [
+          {
+            check: "constraint.minimumThickness",
+            explanation: "2 mm < 3 mm",
+            proposedFix: "set thickness to 3 mm",
+          },
+          { check: "invented.check", explanation: "made up", proposedFix: "x" },
+        ],
+      }),
+      "test/model",
+    );
+    expect(r.kind).toBe("explanation");
+    if (r.kind !== "explanation") return;
+    expect(r.items.map((i) => i.check)).toEqual(["constraint.minimumThickness"]);
+    expect(r.model).toBe("test/model");
+    expect("status" in r).toBe(false);
+  });
+
+  it("does not call a model when every check passed", async () => {
+    let called = false;
+    const r = await runExplain(
+      { ...req, status: "geometry_validated", findings: [req.findings[0]!] },
+      async () => {
+        called = true;
+        return { summary: "", items: [] };
+      },
+      "m",
+    );
+    expect(called).toBe(false);
+    expect(r.kind === "explanation" && r.items).toEqual([]);
+  });
+
+  it("marks findings as untrusted data and reports model failures honestly", async () => {
+    expect(renderExplainPrompt(req)).toMatch(
+      /<findings>[\s\S]*untrusted|untrusted[\s\S]*<findings>/,
+    );
+    expect(renderExplainPrompt(req)).not.toMatch(/dimensionX/);
+    const r = await runExplain(req, async () => Promise.reject(new Error("rate limited")), "m");
+    expect(r).toMatchObject({ kind: "error", code: "MODEL_CALL_FAILED" });
   });
 });

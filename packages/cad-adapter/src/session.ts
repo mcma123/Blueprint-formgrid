@@ -2,7 +2,12 @@ import { mkdir, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { EXPORT_FORMATS, type CadExportFormat } from "./allowlist.js";
+import {
+  DRAWING_FORMATS,
+  EXPORT_FORMATS,
+  type CadExportFormat,
+  type DrawingFormat,
+} from "./allowlist.js";
 import { engineEnv, type EngineInfo } from "./engine.js";
 import { CadError } from "./errors.js";
 import type { CommandRegistry, EngineCommand } from "./schemas.js";
@@ -13,6 +18,18 @@ export interface BodyMeasure {
   faces: number;
   volume_mm3: number;
   bbox: { min: [number, number, number]; max: [number, number, number] };
+}
+
+/** `measure` for one body without `summary`: adds area, mass (with a material) and topology. */
+export interface BodyDetail extends BodyMeasure {
+  area_mm2: number;
+  center_of_mass: [number, number, number];
+  density_g_cm3?: number;
+  mass_g?: number;
+  material?: string;
+  face_types: Record<string, number>;
+  edges: number;
+  vertices: number;
 }
 
 export interface MeasureResult {
@@ -194,6 +211,43 @@ export class CadSession {
     }
   }
 
+  /**
+   * One validated engine command (schema + allowlist) through `call_command`. For commands
+   * whose effect is read back (drawing ids, material lists) rather than batched.
+   */
+  async command<T = unknown>(id: string, params: Record<string, unknown> = {}): Promise<T> {
+    this.registry.validate({ command: id, params });
+    return this.tool<T>("call_command", { id, params });
+  }
+
+  measureBody(body: string): Promise<{ bodies: BodyDetail[] }> {
+    return this.tool<{ bodies: BodyDetail[] }>("measure", { body });
+  }
+
+  /**
+   * Write one drawing sheet (or, for PDF, every sheet). The path is generated here; the
+   * engine refuses anything outside the work dir anyway (`--require-allow-path`).
+   */
+  async exportDrawing(
+    baseName: string,
+    format: DrawingFormat,
+    opts: { sheet?: string; paper?: "white" | "blueprint" } = {},
+  ): Promise<WrittenFile> {
+    const spec = DRAWING_FORMATS[format];
+    const path = this.filePath(baseName, spec.extension);
+    const r = await this.tool<{ path: string; bytes: number }>("call_command", {
+      id: "drawing.export",
+      params: {
+        format,
+        path,
+        ...(opts.sheet && format !== "pdf" ? { sheet: opts.sheet } : {}),
+        ...(opts.paper ? { paper: opts.paper } : {}),
+        ...(format === "dxf" ? {} : { stamp: false }),
+      },
+    });
+    return { path: r.path ?? path, bytes: r.bytes };
+  }
+
   async setParameter(name: string, value: string): Promise<void> {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
       throw new CadError("INVALID_PARAMS", `refused parameter name "${name}"`);
@@ -224,6 +278,17 @@ export class CadSession {
       path: this.filePath(baseName, "sc"),
       also_export: [],
     });
+    return { path: r.path, bytes: r.bytes };
+  }
+
+  /**
+   * Save the design under its given name. Saving to a new path names the design after the
+   * file, so the design is renamed back and saved again in place (verified on 0.69.1).
+   */
+  async saveNamed(baseName: string, designName: string): Promise<WrittenFile> {
+    await this.save(baseName);
+    await this.command("component.rename", { component: 0, name: designName });
+    const r = await this.tool<{ path: string; bytes: number }>("save", { also_export: [] });
     return { path: r.path, bytes: r.bytes };
   }
 
