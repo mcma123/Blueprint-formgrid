@@ -1,0 +1,12 @@
+# Design decisions
+
+| ADR                                          | Title                                 |
+| -------------------------------------------- | ------------------------------------- |
+| [001](ADR-001-architecture-and-data-flow.md) | Overall architecture and data flow    |
+| [002](ADR-002-cad-engine-integration.md)     | CAD engine integration (SolidCraft)   |
+| [003](ADR-003-bim-engine-integration.md)     | BIM engine integration (IfcOpenShell) |
+| [004](ADR-004-job-orchestration.md)          | Job orchestration                     |
+| [005](ADR-005-rendering-strategy.md)         | Rendering strategy                    |
+| [006](ADR-006-units-and-coordinates.md)      | Units and coordinate conventions      |
+
+Also: [licences.md](licences.md) (third-party licence review).

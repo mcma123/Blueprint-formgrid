@@ -1,0 +1,275 @@
+import { z } from "zod";
+import type { DesignSpecification } from "./spec.js";
+import { toMillimetres, type LengthUnit } from "./units.js";
+
+/**
+ * Mechanical component recipes (Phase 1).
+ *
+ * A recipe is the typed, dimension-checked form of one `components[]` entry whose `type`
+ * the CAD translator knows how to build. Values here are always millimetres: the
+ * resolver converts from the spec's `units` before validation.
+ *
+ * Only these component types are buildable in Phase 1. Anything else is reported back to
+ * the user as unsupported; it is never approximated.
+ */
+
+export const MECHANICAL_COMPONENT_TYPES = ["box", "enclosure", "plate", "cylinder"] as const;
+export type MechanicalComponentType = (typeof MECHANICAL_COMPONENT_TYPES)[number];
+
+const mm = z
+  .number()
+  .refine(Number.isFinite, "must be finite")
+  .refine((n) => n > 0, "must be > 0");
+
+export const boxRecipeSchema = z.object({
+  type: z.literal("box"),
+  length: mm,
+  width: mm,
+  height: mm,
+});
+
+export const mountingHolePatternSchema = z.object({
+  /** Clearance diameter, e.g. 2.7 mm for M2.5. */
+  diameter: mm,
+  /** Centre-to-centre spacing along X and Y of a 4-hole rectangular pattern, centred on the floor. */
+  spacingX: mm,
+  spacingY: mm,
+});
+
+export const ventilationSchema = z.object({
+  /** Slots per long side wall (both ±Y walls get the same set). */
+  slotCount: z.number().int().min(1).max(40),
+  /** Slot size along X. Slots are spaced at twice this pitch. */
+  slotWidth: mm,
+  /** Slot size along Z, centred between the floor and the open top. */
+  slotHeight: mm,
+});
+
+export const enclosureRecipeSchema = z
+  .object({
+    type: z.literal("enclosure"),
+    length: mm,
+    width: mm,
+    height: mm,
+    wallThickness: mm,
+    mountingHoles: mountingHolePatternSchema.optional(),
+    ventilation: ventilationSchema.optional(),
+  })
+  .superRefine((r, ctx) => {
+    const innerL = r.length - 2 * r.wallThickness;
+    const innerW = r.width - 2 * r.wallThickness;
+    const innerH = r.height - r.wallThickness;
+    if (innerL <= 0 || innerW <= 0 || innerH <= 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["wallThickness"],
+        message: `wall thickness ${r.wallThickness} mm leaves no interior in a ${r.length}×${r.width}×${r.height} mm enclosure`,
+      });
+      return;
+    }
+    const h = r.mountingHoles;
+    if (h) {
+      if (h.spacingX + h.diameter >= innerL || h.spacingY + h.diameter >= innerW) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["mountingHoles"],
+          message: `a ${h.spacingX}×${h.spacingY} mm hole pattern (Ø${h.diameter}) does not fit the ${innerL}×${innerW} mm floor`,
+        });
+      }
+    }
+    const v = r.ventilation;
+    if (v) {
+      const span = (2 * v.slotCount - 1) * v.slotWidth;
+      if (span >= innerL) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["ventilation"],
+          message: `${v.slotCount} slots of ${v.slotWidth} mm need ${span} mm, but the wall is ${innerL} mm long inside`,
+        });
+      }
+      if (v.slotHeight >= innerH - 2) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["ventilation", "slotHeight"],
+          message: `slot height ${v.slotHeight} mm must leave at least 1 mm above and below inside a ${innerH} mm high wall`,
+        });
+      }
+    }
+  });
+
+export const plateRecipeSchema = z
+  .object({
+    type: z.literal("plate"),
+    length: mm,
+    width: mm,
+    thickness: mm,
+    mountingHoles: mountingHolePatternSchema.optional(),
+  })
+  .superRefine((r, ctx) => {
+    const h = r.mountingHoles;
+    if (h && (h.spacingX + h.diameter >= r.length || h.spacingY + h.diameter >= r.width)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["mountingHoles"],
+        message: `a ${h.spacingX}×${h.spacingY} mm hole pattern does not fit a ${r.length}×${r.width} mm plate`,
+      });
+    }
+  });
+
+export const cylinderRecipeSchema = z.object({
+  type: z.literal("cylinder"),
+  diameter: mm,
+  height: mm,
+});
+
+export const mechanicalRecipeSchema = z.union([
+  boxRecipeSchema,
+  enclosureRecipeSchema,
+  plateRecipeSchema,
+  cylinderRecipeSchema,
+]);
+export type MechanicalRecipe = z.infer<typeof mechanicalRecipeSchema>;
+
+const RECIPE_SCHEMAS = {
+  box: boxRecipeSchema,
+  enclosure: enclosureRecipeSchema,
+  plate: plateRecipeSchema,
+  cylinder: cylinderRecipeSchema,
+} as const satisfies Record<MechanicalComponentType, z.ZodType>;
+export type EnclosureRecipe = z.infer<typeof enclosureRecipeSchema>;
+
+export interface ResolvedComponent {
+  id: string;
+  name: string;
+  recipe: MechanicalRecipe;
+}
+
+export type ResolveResult =
+  | { ok: true; components: ResolvedComponent[] }
+  | { ok: false; issues: { path: string; message: string }[] };
+
+type ParamValue = DesignSpecification["components"][number]["parameters"][string];
+
+function lengthMm(p: ParamValue | undefined, units: LengthUnit): number | undefined {
+  if (p === undefined) return undefined;
+  if (typeof p === "number") return toMillimetres(p, units);
+  if (p.kind === "length" || p.kind === "offset") return toMillimetres(p.value, p.unit ?? units);
+  return undefined;
+}
+
+function countValue(p: ParamValue | undefined): number | undefined {
+  if (p === undefined) return undefined;
+  if (typeof p === "number") return p;
+  return p.kind === "count" || p.kind === "scalar" ? p.value : undefined;
+}
+
+/**
+ * Reads a component's flat parameter map into a recipe, converting lengths to mm.
+ *
+ * Parameter names (flat, so the LLM and the properties panel use one vocabulary):
+ * - box: length, width, height
+ * - enclosure: length, width, height, wallThickness,
+ *   holeDiameter + holeSpacingX + holeSpacingY (all three or none),
+ *   ventSlotCount + ventSlotWidth + ventSlotHeight (all three or none)
+ * - plate: length, width, thickness, holeDiameter + holeSpacingX + holeSpacingY
+ * - cylinder: diameter, height
+ *
+ * A component parameter may also name a spec-level parameter by the same key; the
+ * component's own value wins.
+ */
+export function resolveMechanicalComponents(spec: DesignSpecification): ResolveResult {
+  const issues: { path: string; message: string }[] = [];
+  const components: ResolvedComponent[] = [];
+
+  spec.components.forEach((c, i) => {
+    if (!(MECHANICAL_COMPONENT_TYPES as readonly string[]).includes(c.type)) {
+      issues.push({
+        path: `components.${i}.type`,
+        message: `component type "${c.type}" cannot be built yet; supported: ${MECHANICAL_COMPONENT_TYPES.join(", ")}`,
+      });
+      return;
+    }
+    const get = (k: string) => c.parameters[k] ?? spec.parameters[k];
+    const L = (k: string) => lengthMm(get(k), spec.units);
+    const groupOrNone = <T>(keys: string[], build: () => T): T | undefined => {
+      const present = keys.filter((k) => get(k) !== undefined);
+      if (present.length === 0) return undefined;
+      if (present.length !== keys.length) {
+        issues.push({
+          path: `components.${i}.parameters`,
+          message: `give all of ${keys.join(", ")} or none (missing: ${keys.filter((k) => !present.includes(k)).join(", ")})`,
+        });
+        return undefined;
+      }
+      return build();
+    };
+
+    let raw: Record<string, unknown>;
+    switch (c.type as MechanicalComponentType) {
+      case "box":
+        raw = { type: "box", length: L("length"), width: L("width"), height: L("height") };
+        break;
+      case "cylinder":
+        raw = { type: "cylinder", diameter: L("diameter"), height: L("height") };
+        break;
+      case "plate":
+        raw = {
+          type: "plate",
+          length: L("length"),
+          width: L("width"),
+          thickness: L("thickness"),
+          mountingHoles: groupOrNone(["holeDiameter", "holeSpacingX", "holeSpacingY"], () => ({
+            diameter: L("holeDiameter"),
+            spacingX: L("holeSpacingX"),
+            spacingY: L("holeSpacingY"),
+          })),
+        };
+        break;
+      case "enclosure":
+        raw = {
+          type: "enclosure",
+          length: L("length"),
+          width: L("width"),
+          height: L("height"),
+          wallThickness: L("wallThickness"),
+          mountingHoles: groupOrNone(["holeDiameter", "holeSpacingX", "holeSpacingY"], () => ({
+            diameter: L("holeDiameter"),
+            spacingX: L("holeSpacingX"),
+            spacingY: L("holeSpacingY"),
+          })),
+          ventilation: groupOrNone(["ventSlotCount", "ventSlotWidth", "ventSlotHeight"], () => ({
+            slotCount: countValue(get("ventSlotCount")),
+            slotWidth: L("ventSlotWidth"),
+            slotHeight: L("ventSlotHeight"),
+          })),
+        };
+        break;
+    }
+    const defined = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined));
+
+    const parsed = RECIPE_SCHEMAS[c.type as MechanicalComponentType].safeParse(defined);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const where = issue.path.length ? issue.path.join(".") : "";
+        const msg =
+          issue.code === "invalid_type" && /received undefined/.test(issue.message)
+            ? `missing parameter "${where}"`
+            : issue.message;
+        issues.push({ path: `components.${i}${where ? "." + where : ""}`, message: msg });
+      }
+      return;
+    }
+    components.push({ id: c.id, name: c.name ?? c.id, recipe: parsed.data });
+  });
+
+  if (spec.components.length === 0) {
+    issues.push({ path: "components", message: "the specification has no component to build" });
+  }
+  if (components.length > 1) {
+    issues.push({
+      path: "components",
+      message: "Phase 1 builds one part per design; multi-part assemblies arrive with Phase 4",
+    });
+  }
+  return issues.length ? { ok: false, issues } : { ok: true, components };
+}

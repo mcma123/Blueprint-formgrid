@@ -1,0 +1,185 @@
+@import "tailwindcss";
+
+/*
+ * FORMGRID design tokens (§3.2, §3.3). Public pages: blueprint blue + white.
+ * Workspace: carbon / neutral grey / restrained blue, with three switchable themes.
+ */
+@theme {
+  --color-blueprint: #72b2f8;
+  --color-ice: #eaf4ff;
+  --color-carbon: #141414;
+  --color-workspace: #1c1f24;
+  --color-steel: #64748b;
+  --color-active: #2563eb;
+  --color-line: #d9e3ed;
+  --color-ok: #16a34a;
+  --color-warn: #d97706;
+  --color-err: #dc2626;
+
+  --font-brand: "Orbitron", "Michroma", ui-sans-serif, sans-serif;
+  --font-tech: "Chakra Petch", "Space Mono", ui-monospace, monospace;
+  --font-data: "IBM Plex Mono", ui-monospace, monospace;
+  --font-sans: "Manrope Variable", "Manrope", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+}
+
+/* Workspace themes: components read these semantic variables. */
+.ws {
+  --ws-bg: #1c1f24;
+  --ws-panel: #16181c;
+  --ws-raised: #22262c;
+  --ws-border: #2c3138;
+  --ws-text: #e6ebf1;
+  --ws-muted: #8a96a6;
+  --ws-accent: #72b2f8;
+  --ws-grid: #2a2f36;
+  --ws-viewport: #141619;
+  --ws-model: #b8c4d2;
+  --ws-edge: #0b0d10;
+  background: var(--ws-bg);
+  color: var(--ws-text);
+}
+.ws[data-theme="light"] {
+  --ws-bg: #f3f6f9;
+  --ws-panel: #ffffff;
+  --ws-raised: #eef2f6;
+  --ws-border: #d9e3ed;
+  --ws-text: #141414;
+  --ws-muted: #64748b;
+  --ws-accent: #2563eb;
+  --ws-grid: #dfe6ee;
+  --ws-viewport: #fbfcfd;
+  --ws-model: #9aa8b8;
+  --ws-edge: #1c1f24;
+}
+.ws[data-theme="blueprint"] {
+  --ws-bg: #0d3a6b;
+  --ws-panel: #0b3160;
+  --ws-raised: #114277;
+  --ws-border: #2f6aa8;
+  --ws-text: #eaf4ff;
+  --ws-muted: #9cc6f5;
+  --ws-accent: #ffffff;
+  --ws-grid: #2a5f99;
+  --ws-viewport: #0f4a87;
+  --ws-model: #d6e9ff;
+  --ws-edge: #eaf4ff;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+body {
+  font-family: var(--font-sans);
+  color: var(--color-carbon);
+  background: #fff;
+}
+
+/* Blueprint grids (§3.1): low-contrast major/minor lines, pure CSS. */
+.bp-grid {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.18) 1px, transparent 1px),
+    linear-gradient(to right, rgb(255 255 255 / 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.07) 1px, transparent 1px);
+  background-size:
+    120px 120px,
+    120px 120px,
+    24px 24px,
+    24px 24px;
+}
+.paper-grid {
+  background-image:
+    linear-gradient(to right, rgb(20 20 20 / 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(20 20 20 / 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.label-tech {
+  font-family: var(--font-tech);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 11px;
+  font-weight: 600;
+}
+.data {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Progressive line drawing (§3.4). Disabled for reduced motion below. */
+@keyframes draw-line {
+  from {
+    stroke-dashoffset: var(--len, 1200);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.draw {
+  stroke-dasharray: var(--len, 1200);
+  stroke-dashoffset: var(--len, 1200);
+  animation: draw-line 2.6s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  animation-delay: var(--delay, 0s);
+}
+@keyframes sweep {
+  0%,
+  100% {
+    transform: rotate(-9deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+.sweep {
+  animation: sweep 14s ease-in-out infinite;
+  transform-box: view-box;
+}
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draw {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .sweep,
+  .pulse {
+    animation: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Resizable panel handles. */
+[data-separator] {
+  background: var(--ws-border);
+  transition: background 120ms;
+}
+[data-separator]:hover,
+[data-separator][data-separator-state="drag"],
+[data-separator]:focus-visible {
+  background: var(--ws-accent);
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}

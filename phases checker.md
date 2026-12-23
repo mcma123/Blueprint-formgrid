@@ -1,0 +1,684 @@
+# FORMGRID — Phases Checker
+
+> **Product:** FORMGRID (temporary name, configurable)
+> **Core principle:** The AI reasons about the design → the geometry engine constructs the design → the validation system verifies the design.
+> **Source spec:** AGENTIC AI ENGINEERING AND DESIGN PLATFORM development prompt. `§n` refers to its section numbers.
+
+## How to use this file
+
+- Tick a box by changing `- [ ]` to `- [x]` once the item is **finished and verified**, not when work starts.
+- Tick a parent task only after all of its subtasks are ticked.
+- A phase is **closed** only when every item in its **Exit Gate** is ticked. Then update the Progress Overview table and the Change Log.
+- If a third-party engine can't do something, don't tick the item. Add a note under it starting `> BLOCKED:` that gives the limitation, the alternative and the trade-off (§26).
+- Never tick an item that rests on a mockup, hardcoded model, simulated AI response or fake success message (§24).
+
+**Status legend for the overview table:** `Not started` · `In progress` · `Blocked` · `Closed`
+
+---
+
+## Progress overview
+
+| Phase | Title | Status | Started | Closed | Notes |
+|---|---|---|---|---|---|
+| 0 | Discovery, research & foundations | In progress | 2026-12-22 | | All 60 tasks done; 2 exit-gate items wait on commit + CI run |
+| 1 | Functional proof of concept (mechanical MVP) | In progress | 2026-12-22 | | Engine pipeline proven live (smoke 15/15). Open: LLM key (AC2/AC3), browser check (AC6), Docker (AC15) |
+| 2 | Parametric design & technical drawings | Not started | | | |
+| 3 | Architectural BIM | Not started | | | |
+| 4 | Advanced engineering workflows | Not started | | | |
+| 5 | Collaboration & commercial readiness | Not started | | | |
+| 6 | Deployment & operations hardening | Not started | | | |
+| X | Cross-cutting (security, testing, docs) | Ongoing | | | |
+
+---
+
+## Phase 0 — Discovery, research & foundations
+
+**Goal:** Check every third-party engine against what it really does, write down the decisions, and set up the monorepo with shared schemas before any substantial application code is written (§26 steps 1–8).
+
+### 0.1 Repository inspection & setup
+- [x] 0.1.1 Inspect existing repository contents
+- [x] 0.1.2 Initialise git repository and `.gitignore` (node, python, env files, build outputs)
+  > Note: `git init` done on `main`; nothing committed yet (waiting for your go-ahead).
+- [x] 0.1.3 Add root `README.md` with project overview and the configurable product name
+- [x] 0.1.4 Create `.env.example` with placeholder values only, and no real secrets (§22)
+
+### 0.2 SolidCraft verification (§8)
+- [x] 0.2.1 Clone repository or download a verified release, and record the exact version/commit
+  > Pinned: wheel/CLI **0.69.1**, engine commit `a8f497e0`; source checkout `51bcc488` in `.vendor/` (git-ignored).
+- [x] 0.2.2 Read official docs: guide, MCP guide, command reference, install reference
+- [x] 0.2.3 Review licence and record commercial-use obligations in `docs/design-decisions/`
+  > MIT OR Apache-2.0 code; separate brand licence: no SolidCraft logo or icons in our UI (`licences.md`).
+- [x] 0.2.4 Build or install the engine locally
+- [x] 0.2.5 Launch the headless CLI and MCP server
+- [x] 0.2.6 Discover available MCP tools and confirm the documented ones exist
+  - [x] `find_commands`
+  - [x] `call_command`
+  - [x] `batch`
+  - [x] `measure`
+  - [x] `inspect_design`
+  - [x] `body_topology`
+  - [x] `screenshot`
+  - [x] `skill_reference`
+- [x] 0.2.7 Extract actual tool and command schemas and save them to `docs/engine-integration/solidcraft/`
+- [x] 0.2.8 Test creating basic geometry (box, cylinder)
+- [x] 0.2.9 Test measuring (bounding box, volume, distances)
+- [x] 0.2.10 Test saving the native design file
+  > Found: `.sc` save crashed (0xC0000005) on the Intel Vulkan GPU path. Fixed with `SOLIDCRAFT_GPU=cpu` (adopted for all workers).
+- [x] 0.2.11 Test export and list the formats that really work
+  > Verified writing STEP, GLB, STL. Viewer-side loading is checked in Phase 1.
+- [x] 0.2.12 Document unsupported or undocumented commands
+- [x] 0.2.13 Investigate the web embedding and control protocol (install-reference), including message origins and save sync (§8.3)
+  > Finding: the embed API is **same-origin only** (no postMessage). We self-host the web build under our origin (ADR-005).
+
+### 0.3 Other engine & framework research
+- [x] 0.3.1 IfcOpenShell: install, Python API, geometry ops, IFC entity creation workflow (§9)
+- [x] 0.3.2 That Open Engine: IFC browser visualisation capabilities
+- [x] 0.3.3 Bonsai: reference implementation notes
+- [x] 0.3.4 Mastra: agents, workflows, tools, MCP client, structured outputs, model-agnostic providers (§11)
+- [x] 0.3.5 Windmill: job execution, workers, progress callbacks, cancellation, resource limits (§17)
+- [x] 0.3.6 Convex: schema, auth options (Convex Auth), file/HTTP actions, reactive queries (§15)
+- [x] 0.3.7 Google OR-Tools: constraint optimisation suitability (§13)
+- [x] 0.3.8 Planar geometry library for room/layout validation (§13)
+- [x] 0.3.9 S3-compatible storage choice for self-hosting (e.g. MinIO), signed URL flow
+  > MinIO community repo **archived 2026-04-25** → **SeaweedFS** (Apache-2.0) chosen.
+- [x] 0.3.10 Licence review of all major dependencies (§21)
+
+### 0.4 Risk register & architecture decisions
+- [x] 0.4.1 Write a technical integration risk register (`docs/architecture/risks.md`)
+- [x] 0.4.2 ADR-001: Overall architecture & data flow (§6.2)
+- [x] 0.4.3 ADR-002: CAD engine integration strategy (MCP vs CLI, session model)
+- [x] 0.4.4 ADR-003: BIM engine integration (IFC as the authoritative model)
+- [x] 0.4.5 ADR-004: Job orchestration (Windmill vs local worker fallback)
+- [x] 0.4.6 ADR-005: Rendering strategy (embedded editor vs Three.js/R3F)
+- [x] 0.4.7 ADR-006: Units & coordinate system conventions (m/mm with explicit conversion)
+- [x] 0.4.8 Phased implementation plan accepted (this file)
+
+### 0.5 Monorepo scaffold (§7)
+- [x] 0.5.1 Choose a workspace tool (pnpm workspaces / Turborepo) and configure it
+- [x] 0.5.2 Create `apps/`: `web`, `api`, `agent`, `cad-worker`, `bim-worker`
+- [x] 0.5.3 Create `packages/`: `ui`, `shared`, `design-schema`, `agent-tools`, `cad-adapter`, `bim-adapter`, `geometry-validation`, `file-export`, `component-library`, `configuration`
+- [x] 0.5.4 Create `convex/` with placeholder module files
+- [x] 0.5.5 Create `infrastructure/`: `docker`, `compose`, `dokploy`, `scripts`
+- [x] 0.5.6 Create `docs/`: `architecture`, `API`, `deployment`, `engine-integration`, `design-decisions`
+
+### 0.6 Tooling & quality baseline
+- [x] 0.6.1 TypeScript strict config shared across packages
+- [x] 0.6.2 ESLint + Prettier
+- [x] 0.6.3 Unit test runner (Vitest) and Python test runner (pytest)
+- [x] 0.6.4 CI pipeline: lint, typecheck, test
+  > `.github/workflows/ci.yml` written (TS, BIM pytest, real SolidCraft engine check, security). It has not run on GitHub yet because there is no remote.
+- [x] 0.6.5 Dependency and secret scanning in CI (§21)
+  > `pnpm audit` (0 vulnerabilities locally) + gitleaks in CI. A local pattern scan found nothing.
+
+### 0.7 Shared design schema (§10)
+- [x] 0.7.1 Versioned universal design specification schema (`schemaVersion`)
+- [x] 0.7.2 Fields: project category, design intent, requirements, units, coordinate system, components, parameters, spatial relationships, constraints, materials, assumptions, unresolved questions, validation requirements, intended exports
+- [x] 0.7.3 User requirements stored separately from agent assumptions
+- [x] 0.7.4 Mechanical specification sub-schema
+- [x] 0.7.5 Runtime validation (e.g. Zod) + generated TypeScript types
+- [x] 0.7.6 Schema validation tests (valid and invalid fixtures)
+
+### Phase 0 Exit Gate
+- [x] SolidCraft runs locally and the tool schemas are documented from the installed version
+- [x] A basic shape was created, measured, saved and exported through MCP by hand
+- [ ] ADRs 001–006 committed
+  > Written in `docs/design-decisions/`. Pending: your approval to make the first git commit.
+- [ ] Monorepo builds, lints and tests green in CI
+  > Green **locally** (lint, typecheck, 23 TS tests, 3 Python tests, 14 engine checks, audit). Pending: push to a GitHub remote so the CI workflow runs.
+- [x] `design-schema` package published inside the workspace with passing tests
+
+---
+
+## Phase 1 — Functional proof of concept (mechanical MVP)
+
+**Goal:** A user prompt produces a real engine-generated model that can be inspected and displayed in the browser (§23 Phase 1). Demo: electronics enclosure or simple mechanical part.
+
+> Status 2026-12-22: the engine pipeline is proven end to end on a live local stack (`pnpm smoke:e2e`: 15/15 checks). Three things remain open: (1) **no LLM key** on this machine, so the agent path is built and tested with scripted drafts but never run against a real model; (2) the **web UI has not been seen in a browser** (the Chrome extension was not connected); it typechecks, builds and passes jsdom tests; (3) **no Docker**, so containers are written but not run.
+
+### 1.1 Design system (§3, packages/ui)
+- [x] 1.1.1 Colour tokens (§3.2)
+  - [x] Blueprint blue `#72B2F8`, Blueprint ice `#EAF4FF`
+  - [x] Carbon black `#141414`, Dark workspace `#1C1F24`, White `#FFFFFF`
+  - [x] Steel grey `#64748B`, Active blue `#2563EB`, Light border `#D9E3ED`
+  - [x] Success `#16A34A`, Warning `#D97706`, Error `#DC2626`
+- [x] 1.1.2 Typography (§3.3)
+  - [x] Brand: Orbitron / Michroma (wordmark, hero, display)
+  - [x] Technical: Chakra Petch / Space Mono (labels, controls, nav)
+  - [x] Data: IBM Plex Mono (dimensions, coordinates, measurements, code)
+  - [x] General: Manrope (body, editorial headings 64–100 px responsive)
+- [x] 1.1.3 Tailwind config + shadcn/ui theming + Lucide icons
+  > Tailwind 4 `@theme` tokens in `apps/web/src/styles.css`; shadcn-pattern primitives (cva + tailwind-merge) written by hand in `apps/web/src/components/ui` rather than via the shadcn CLI. `packages/ui` stays empty until a second app needs them.
+- [x] 1.1.4 Workspace themes: light technical, dark technical, classic blueprint
+- [x] 1.1.5 Blueprint grid, dimension-line and coordinate-marker primitives
+- [x] 1.1.6 Original FORMGRID wordmark (geometric, engineered)
+- [x] 1.1.7 Motion utilities that respect `prefers-reduced-motion` (§3.4)
+- [x] 1.1.8 Avoid-list check: no purple gradients, heavy rounding, glassmorphism or emoji icons
+
+### 1.2 Authentication & users
+- [x] 1.2.1 Convex Auth (or compatible provider) configured
+  > Convex Auth **2.1** (component-based), username + password. Email sign-up needs Resend, which is not configured.
+- [x] 1.2.2 Sign-up, sign-in, sign-out flows
+- [x] 1.2.3 `users` table: profile, preferences, account status
+- [x] 1.2.4 Protected routes in the web app
+
+### 1.3 Convex data model, core tables (§15)
+- [x] 1.3.1 `projects`
+- [x] 1.3.2 `designDocuments`
+- [x] 1.3.3 `designSpecifications`
+- [x] 1.3.4 `designRevisions`
+- [x] 1.3.5 `conversations` and `messages`
+- [x] 1.3.6 `designJobs`
+- [x] 1.3.7 `artifacts`
+- [x] 1.3.8 `validationReports`
+- [x] 1.3.9 Indexes for project-scoped lookups
+- [x] 1.3.10 `permissions.ts`: project-level authorisation helpers used by every query/mutation
+  > 13 convex-test tests (`tests/convex`), incl. 17 cross-user attempts that must all return NOT_FOUND.
+
+### 1.4 Project management (§5.1, §5.2)
+- [x] 1.4.1 Create project
+- [x] 1.4.2 Rename, duplicate, archive, delete
+  > Duplicate rebuilds the copy's current spec through the engine rather than copying files. Export of a whole project is Phase 2 export management.
+- [x] 1.4.3 Dashboard: recent, drafts, search, categories, last modified, generation status
+  > Shared projects arrive with Phase 5. Templates use the engine-built demo catalogue.
+- [x] 1.4.4 Grid and list views
+
+### 1.5 Landing page (§4)
+- [x] 1.5.1 Navigation: wordmark, Explore, Capabilities, Community, Pricing, Documentation, Sign in, Start designing
+- [x] 1.5.2 Hero: blueprint background, low-contrast grid, original animated technical illustration
+- [x] 1.5.3 Headline "Engineer What You Imagine." + supporting text
+- [x] 1.5.4 Working hero AI input
+  - [x] Natural-language prompt with rotating placeholders
+  - [x] Attachments: reference image, CAD file, sketch
+    > Signed-in only (files live in a project). Stored, size- and signature-checked; the agent sees names/types, not contents, in Phase 1.
+  - [x] Project type and model quality selectors
+    > Quality = engine mesh export quality (standard/fine/finest) for GLB/STL; STEP is exact either way.
+  - [x] Submit creates a project and moves to the workspace
+- [x] 1.5.5 Design examples gallery with seeded demo projects clearly labelled (§4.3)
+  > 5 demos built by the real engine (`pnpm demo:assets`), labelled "Demo · built by SolidCraft 0.69.1". Open = read-only viewer; Remix = new project rebuilt by the engine. Architecture/robotics shown only as "Planned" cards.
+- [x] 1.5.6 Product demonstration split layout: brief / 3D / drawing / parts / assembly tabs (§4.4)
+  > "Technical drawing" is an orthographic view of the engine model with measured overall size; dimensioned sheets are Phase 2.
+- [x] 1.5.7 Additional sections: NL→CAD, parametric editing, architecture, mechanical, export, community (§4.5)
+- [x] 1.5.8 Final call to action
+- [ ] 1.5.9 Responsive layout and accessibility pass
+  > Responsive classes, ARIA tablists/labels and keyboard handling are in place, but no browser review or audit has been done yet.
+
+### 1.6 AI Design Studio shell (§5.3, §5.4)
+- [ ] 1.6.1 Left panel: conversation, requirements, prompt history, attachments, plan, progress, clarifications, pending changes
+  > Done: conversation/history, requirements vs assumptions, attachments, job progress, clarifications, manual parameters. Missing: "pending proposed changes" (needs modification flow, Phase 2).
+- [x] 1.6.2 Central viewport container with grid, camera controls, view cube
+- [x] 1.6.3 Right panel: properties, dimensions, materials, parameters, hierarchy, constraints, validation issues
+- [x] 1.6.4 Bottom panel: timeline, revisions, operation log, job progress, errors
+- [x] 1.6.5 Resizable, collapsible, keyboard-accessible panels
+  > react-resizable-panels 4 (focusable separators), Alt+1/2/3 toggle panels.
+- [x] 1.6.6 Full-screen viewport mode
+- [x] 1.6.7 Mode switcher that only shows modes relevant to the project type
+  > AI Design, 3D Model, Parts, Validation, History. 2D Blueprint/Architecture/Assembly appear when their phases land.
+
+### 1.7 Object storage (§6.1)
+- [ ] 1.7.1 S3-compatible bucket configured (local MinIO for dev)
+  > BLOCKED on this machine: no Docker, and downloading the SeaweedFS binary was refused. Alternative in use: `STORAGE_BACKEND=local` (HMAC-signed URLs served by `apps/api`, same contract). The S3 SigV4 signer is unit-tested only; it is exercised against SeaweedFS in Phase 6.
+- [x] 1.7.2 Project-scoped key layout
+- [x] 1.7.3 Signed upload/download URLs
+- [x] 1.7.4 Upload type verification and size limits
+
+### 1.8 CAD adapter (packages/cad-adapter, §8.1, §8.2)
+- [x] 1.8.1 MCP client connection to SolidCraft
+- [x] 1.8.2 Capability discovery at startup, with the schema cached per engine version
+- [x] 1.8.3 Validate every command against the discovered schema before running it
+- [x] 1.8.4 Internal functions: create session, load design, execute, batch, topology, measure, save, export, preview, errors
+- [x] 1.8.5 Isolated working directory for each project/session
+- [x] 1.8.6 Command allowlist, no arbitrary shell, execution timeouts, resource limits
+  > Timeouts and per-job process isolation are in code; CPU/RAM caps are container limits (compose), verified in Phase 6.
+- [x] 1.8.7 Save design state on session end (no in-memory-only state)
+- [x] 1.8.8 MCP integration tests against the real engine
+  > 8 tests, incl. Pi enclosure with holes + vents, re-opened and lengthened to 130 mm.
+
+### 1.9 Spec → engine translation
+- [x] 1.9.1 Translator from mechanical spec to verified SolidCraft operations
+- [x] 1.9.2 Enclosure recipe (box, shell/wall thickness, open top, mounting holes)
+  > Plus ventilation slots, plate, box and cylinder. Positions are parameter expressions (risk R6 mitigated).
+- [x] 1.9.3 Measure the result after building and compare it with the spec parameters
+  > Size per axis, analytic volume, closed solid, body count, and hole centres from engine topology.
+
+### 1.10 Background jobs (§17)
+- [x] 1.10.1 Windmill instance running locally (or documented local worker fallback)
+  > Local runner (ADR-004 note); Windmill needs Docker.
+- [x] 1.10.2 `cad-worker` app wrapping the CAD adapter
+- [x] 1.10.3 Job states: queued, running, validating, exporting, completed, failed, cancelled
+- [x] 1.10.4 Progress events published to Convex `designJobs`
+- [x] 1.10.5 Idempotency keys
+- [x] 1.10.6 Bounded retry policy
+- [x] 1.10.7 Cancellation where safe
+
+### 1.11 AI orchestration, MVP (§11, §12)
+- [x] 1.11.1 `apps/agent` Mastra service with model-agnostic provider config
+- [ ] 1.11.2 Orchestrator agent: intent, category, routing, context
+- [ ] 1.11.3 Requirements agent: extract requirements, find missing or contradictory info, ask clarifying questions
+- [ ] 1.11.4 Structured output producing a schema-valid design spec
+  > 1.11.2–1.11.4: implemented (Mastra structured output → draft → validated spec, one bounded repair, clarifications) and tested with scripted drafts only. BLOCKED on a model key: set `ANTHROPIC_API_KEY` (or another provider + `AGENT_MODEL`) on the agent service, then verify with a real prompt.
+- [x] 1.11.5 Mechanical design agent: plan operations using only discovered commands
+  > By design (ADR-002) the plan comes from the deterministic translator, never from the LLM; every command is checked against the discovered schema.
+- [x] 1.11.6 `packages/agent-tools`: typed tools that call the CAD job API (no direct MCP exposure)
+  > Achieved without tool calls: typed agent ↔ backend protocol (`design-schema/agent-protocol.ts`); the backend queues the job. `agent-tools` is empty until the agent needs tools.
+- [x] 1.11.7 Persistent project context loaded per request
+- [ ] 1.11.8 Workflow steps 1–11, 16–18 wired end to end
+  > Wired and exercised up to the model call (honest MODEL_NOT_CONFIGURED). Needs the model key above.
+- [x] 1.11.9 Prompt-injection guards: uploaded or external content treated as data (§21)
+
+### 1.12 Browser visualisation (§8.3, §14.1)
+- [x] 1.12.1 Decide between the embedded SolidCraft viewer and Three.js/R3F rendering of exported geometry
+- [ ] 1.12.2 Load the model artifact for the current revision
+- [ ] 1.12.3 Orbit, pan, zoom, fit to model
+- [ ] 1.12.4 Standard views (front/back/left/right/top/bottom/iso)
+- [ ] 1.12.5 Object selection showing properties in the right panel
+  > 1.12.2–1.12.5: implemented (`ModelViewer.tsx`: signed GLB URL, OrbitControls, view cube + 7 presets, ortho/perspective, wireframe, click selection) and building, but not yet observed in a browser. The signed GLB download itself is verified by the smoke test.
+- [x] 1.12.6 If embedding: postMessage protocol with origin restriction
+  > Not applicable in Phase 1: no embedding. SolidCraft's embed API is same-origin only (Phase 0 finding).
+
+### 1.13 Export
+- [x] 1.13.1 One engineering export format verified end to end (e.g. STEP)
+  > STEP: built by the engine, stored, downloaded through a signed URL, checksum and `ISO-10303-21` header verified (smoke test).
+- [x] 1.13.2 Export stored with project, revision, engine version, format, timestamp, checksum
+
+### 1.14 End-to-end demo
+- [ ] 1.14.1 Prompt "Design an enclosure for a Raspberry Pi with ventilation and mounting holes" → real model in the viewer
+  > The same Pi enclosure is built, validated and stored via the manual parameter path. The prompt path needs the model key (1.11) and a browser check (1.12).
+- [x] 1.14.2 Errors shown honestly in chat and the job panel
+
+### Phase 1 Exit Gate (§24)
+- [x] AC1 — User creates a new design project
+- [ ] AC2 — User describes a mechanical object in natural language
+- [ ] AC3 — AI produces a validated structured design spec
+  > AC2/AC3: messages are stored and sent to the agent; needs a model key to verify.
+- [x] AC4 — Agent runs real CAD engine operations
+  > Real engine operations run for every job (worker); verified with manual specs. The AI-originated case follows AC3.
+- [x] AC5 — A native editable design file is created
+- [ ] AC6 — The generated model is shown in the web app
+  > Pending a browser check.
+- [x] AC12 — User can export a supported CAD file
+- [x] AC13 — Errors are reported honestly
+- [x] AC14 — Projects and artifacts are isolated between users (authorisation tests pass)
+- [ ] AC15 — Stack runs from the documented container configuration
+  > BLOCKED: Docker not installed. Compose/Dockerfiles written; verified in Phase 6.
+- [x] Reference test: rectangular box, measured dimensions match the spec
+- [x] Reference test: open-top enclosure, measured dimensions match the spec
+
+---
+
+## Phase 2 — Parametric design & technical drawings
+
+**Goal:** Conversational and direct editing of existing models, revisions, drawings and deterministic validation (§23 Phase 2).
+
+### 2.1 Conversational modification
+- [ ] 2.1.1 Modification requests run against the current revision, not a rebuild from scratch (§12)
+- [ ] 2.1.2 Parameter diff produced and shown as a pending change before it is applied
+- [ ] 2.1.3 Examples verified: "increase shaft diameter by 15 mm", "add four mounting holes"
+
+### 2.2 Editable properties
+- [ ] 2.2.1 Parameter editing in the right panel triggers a modification job
+- [ ] 2.2.2 Unit-aware inputs (mm/m) with conversion rules
+
+### 2.3 Revision management (§5.8)
+- [ ] 2.3.1 Every completed modification creates a reproducible revision
+- [ ] 2.3.2 View previous revisions
+- [ ] 2.3.3 Restore a revision
+- [ ] 2.3.4 Inspect what changed (parameter and operation diff)
+- [ ] 2.3.5 Duplicate a revision
+- [ ] 2.3.6 Compare design parameters between revisions
+- [ ] 2.3.7 Review the AI-generated operations for each revision
+- [ ] 2.3.8 Exports linked to a specific revision
+- [ ] 2.3.9 Stale-artifact protection: older renders never shown as the latest (§14.4)
+
+### 2.4 Feature timeline & logs
+- [ ] 2.4.1 Parametric feature timeline in the bottom panel
+- [ ] 2.4.2 Operation log
+- [ ] 2.4.3 Job error panel
+
+### 2.5 Geometry measurement & inspection
+- [ ] 2.5.1 Measurement tool in the viewport (distance, angle, bounding box)
+- [ ] 2.5.2 Engine-side measurement used as the source of truth
+- [ ] 2.5.3 Part inspection: topology, volume, mass from material density
+
+### 2.6 Technical drawings (§14.2)
+- [ ] 2.6.1 Orthographic views derived from geometry (SVG)
+- [ ] 2.6.2 Dimensions, labels, object IDs
+- [ ] 2.6.3 Line weights and dashed hidden lines where available
+- [ ] 2.6.4 Title block with scale, revision information and annotations
+- [ ] 2.6.5 Section views where supported
+- [ ] 2.6.6 PDF/SVG/DXF drawing export (each verified before it is advertised)
+- [ ] 2.6.7 2D Blueprint workspace mode
+
+### 2.7 Deterministic validation (§13, packages/geometry-validation)
+- [ ] 2.7.1 Invalid geometry / invalid topology
+- [ ] 2.7.2 Negative or missing dimensions
+- [ ] 2.7.3 Unit mismatches
+- [ ] 2.7.4 Broken constraints
+- [ ] 2.7.5 Intersecting components / unexpected gaps
+- [ ] 2.7.6 Components outside the design boundary
+- [ ] 2.7.7 Requested vs actual dimensions
+- [ ] 2.7.8 Missing required objects
+- [ ] 2.7.9 Export failures
+- [ ] 2.7.10 Validation states: Draft, Geometry validated, Validation failed, Requires engineering review, Professionally reviewed (only with real review records)
+- [ ] 2.7.11 Validation agent explains findings and proposes fixes; it is never the only validator (§11.5)
+- [ ] 2.7.12 Validation workspace mode
+
+### 2.8 Error recovery
+- [ ] 2.8.1 Bounded repair loop with a maximum attempt count (§12 step 14)
+- [ ] 2.8.2 Rollback to the last good revision on failure
+- [ ] 2.8.3 Explicit failure states shown to the user
+
+### 2.9 Export management (§20)
+- [ ] 2.9.1 Export list per revision with checksum and validation status
+- [ ] 2.9.2 Additional verified formats (STL, glTF/GLB, etc.)
+- [ ] 2.9.3 Unverified formats hidden from the UI
+
+### 2.10 Viewport completion (§14.1)
+- [ ] 2.10.1 Perspective / orthographic toggle
+- [ ] 2.10.2 Hide, isolate, transparency
+- [ ] 2.10.3 Wireframe / shaded modes
+- [ ] 2.10.4 Section planes where supported
+- [ ] 2.10.5 Camera and selection kept across revision updates
+- [ ] 2.10.6 Smooth 2D↔3D view transitions (reduced-motion aware)
+
+### Phase 2 Exit Gate (§24)
+- [ ] AC7 — User requests a dimensional change
+- [ ] AC8 — The existing model is modified
+- [ ] AC9 — New dimensions measured by the geometry engine
+- [ ] AC10 — A new revision is created
+- [ ] AC11 — User can restore a previous revision
+- [ ] Reference test: plate with mounting holes
+- [ ] Reference test: simple cylindrical component
+- [ ] Design modification tests and revision restoration tests pass
+
+---
+
+## Phase 3 — Architectural BIM
+
+**Goal:** Generate a single-storey building as a semantic IFC model with floor plans and browser visualisation (§23 Phase 3).
+
+### 3.1 BIM worker (§9, apps/bim-worker)
+- [ ] 3.1.1 Python service using IfcOpenShell (pinned version)
+- [ ] 3.1.2 `packages/bim-adapter` typed client
+- [ ] 3.1.3 Isolated working directories and job timeouts
+- [ ] 3.1.4 Windmill job types for BIM generation/modification
+
+### 3.2 Building specification schema
+- [ ] 3.2.1 Building, storeys, rooms, walls, openings, materials sub-schemas
+- [ ] 3.2.2 Explicit metre/millimetre conversion rules
+- [ ] 3.2.3 Schema validation tests
+
+### 3.3 IFC entities & relationships (official APIs only)
+- [ ] 3.3.1 IfcProject, IfcSite, IfcBuilding, IfcBuildingStorey
+- [ ] 3.3.2 IfcSpace
+- [ ] 3.3.3 IfcWall, IfcSlab, IfcRoof
+- [ ] 3.3.4 IfcDoor, IfcWindow with opening relationships
+- [ ] 3.3.5 IfcColumn, IfcBeam (conceptual structure)
+- [ ] 3.3.6 Material associations
+- [ ] 3.3.7 Spatial containment relationships
+- [ ] 3.3.8 Geometric representations
+
+### 3.4 Building generation
+- [ ] 3.4.1 Room layout generation
+- [ ] 3.4.2 Wall generation
+- [ ] 3.4.3 Door and window openings
+- [ ] 3.4.4 Floor slab and roof
+- [ ] 3.4.5 Stairs (placeholder until multi-storey in Phase 4)
+
+### 3.5 Calculations & validation
+- [ ] 3.5.1 Floor-area calculation per space and total
+- [ ] 3.5.2 Room schedule
+- [ ] 3.5.3 Overlapping-room check
+- [ ] 3.5.4 Openings-outside-host-wall check
+- [ ] 3.5.5 Model inspection report
+
+### 3.6 Export & visualisation
+- [ ] 3.6.1 IFC serialisation and export (verified)
+- [ ] 3.6.2 Geometry extraction for the browser
+- [ ] 3.6.3 That Open Engine (or equivalent) IFC viewer
+- [ ] 3.6.4 Floor-plan mode (2D, derived from IFC)
+- [ ] 3.6.5 Elevations: front, side, rear
+- [ ] 3.6.6 Cross sections
+- [ ] 3.6.7 Storey isolation, room selection, component properties, material view (§14.3)
+
+### 3.7 Architectural Design Studio (§5.5)
+- [ ] 3.7.1 Architecture workspace mode
+- [ ] 3.7.2 Footprint, storeys, rooms, walls, doors, windows, floors, roofs, stairs, materials editors
+- [ ] 3.7.3 Space definitions and room schedule panel
+
+### 3.8 Architectural design agent (§11.4)
+- [ ] 3.8.1 Interpret building requirements → room programme
+- [ ] 3.8.2 Preliminary spatial relationships
+- [ ] 3.8.3 Floor-plan specification generation
+- [ ] 3.8.4 Coordinate BIM object creation through tools
+- [ ] 3.8.5 Design alternatives
+
+### Phase 3 Exit Gate
+- [ ] Prompt "Design a three-bedroom modern house with a double garage" produces a real IFC model
+- [ ] IFC is the authoritative source, and drawings and visuals are derived from it
+- [ ] Reference test: single rectangular room
+- [ ] Reference test: single-storey building with openings
+- [ ] Floor areas match expected values within tolerance
+- [ ] IFC export opens in a third-party viewer
+
+---
+
+## Phase 4 — Advanced engineering workflows
+
+**Goal:** Multi-storey buildings, assemblies, BOMs, procurement research, optimisation and the optional knowledge graph (§23 Phase 4).
+
+### 4.1 Multi-storey buildings
+- [ ] 4.1.1 Multiple IfcBuildingStorey support
+- [ ] 4.1.2 Stairs connecting storeys
+- [ ] 4.1.3 Per-storey plans and area schedules
+
+### 4.2 Mechanical assemblies (§5.6)
+- [ ] 4.2.1 Components and sub-assemblies
+- [ ] 4.2.2 Joints / mates (as supported by the engine)
+- [ ] 4.2.3 Assembly workspace mode
+- [ ] 4.2.4 Interference/collision check between components
+- [ ] 4.2.5 Advanced features where the engine supports them: revolve, loft, sweep, fillet, chamfer, booleans
+- [ ] 4.2.6 Conveyor-system example prompt verified
+
+### 4.3 Component library (packages/component-library)
+- [ ] 4.3.1 Reusable parametric components (fasteners, brackets, boards)
+- [ ] 4.3.2 `components` and `relationships` tables populated per revision
+
+### 4.4 Parts & Bill of Materials (§5.7)
+- [ ] 4.4.1 BOM fields: ID, name, category, description, dimensions, material, quantity, mass, manufacturer, MPN, supplier, URL, price, currency, availability, last verified
+- [ ] 4.4.2 BOM generated from the model (Parts workspace mode)
+- [ ] 4.4.3 Unverified/estimated values explicitly flagged
+- [ ] 4.4.4 CSV export (plus other verified formats)
+- [ ] 4.4.5 No invented supplier listings, MPNs, prices or availability
+
+### 4.5 Procurement agent & research (§11.6, §18)
+- [ ] 4.5.1 `suppliers` and `partListings` tables with source URL and verification timestamp
+- [ ] 4.5.2 Generic execution adapter (local Docker / Windmill / Apify / compute)
+- [ ] 4.5.3 Optional Apify actors for supplier and datasheet research
+- [ ] 4.5.4 Citations and timestamps kept
+- [ ] 4.5.5 Respect site terms and licensing; web content treated as untrusted
+
+### 4.6 Documentation agent (§11.7)
+- [ ] 4.6.1 Design notes and assumption summaries
+- [ ] 4.6.2 Assembly instructions marked as drafting help, not reviewed engineering
+- [ ] 4.6.3 Component schedules and project documentation export
+
+### 4.7 Dependency analysis & optimisation
+- [ ] 4.7.1 Change-impact analysis between components
+- [ ] 4.7.2 OR-Tools constraint optimisation for layouts/parameters
+
+### 4.8 Optional Neo4j knowledge graph (§16)
+- [ ] 4.8.1 Feature-flagged and not required to run
+- [ ] 4.8.2 Node types (Project, Building, Storey, Room, Wall, Component, Assembly, Material, Constraint, Parameter, Supplier, Part, Requirement, Standard, Revision)
+- [ ] 4.8.3 Relationship types (CONTAINS, CONNECTS_TO, DEPENDS_ON, SUPPORTS, ADJACENT_TO, PART_OF, MADE_OF, SATISFIES, VIOLATES, REQUIRES, AFFECTS, SUPPLIED_BY)
+- [ ] 4.8.4 Sync from CAD/BIM (which stay authoritative)
+- [ ] 4.8.5 Queries: dependencies, spatial, impact, hierarchy, materials, alternatives, traceability
+
+### 4.9 Import/export expansion (§20)
+- [ ] 4.9.1 Import: STEP, IGES, STL, OBJ, IFC, DXF (each verified)
+- [ ] 4.9.2 Export: IGES, OBJ, DXF, PDF, JSON spec (each verified)
+
+### Phase 4 Exit Gate
+- [ ] Reference test: simple mechanical assembly
+- [ ] Multi-storey building generated and validated
+- [ ] BOM generated for an assembly, with no fabricated data and estimates flagged
+- [ ] Platform runs fully with Neo4j and Apify turned off
+
+---
+
+## Phase 5 — Collaboration & commercial readiness
+
+**Goal:** Multi-user organisations, sharing, review workflows and production readiness (§23 Phase 5).
+
+### 5.1 Organisations & roles
+- [ ] 5.1.1 `organizations` table: membership, roles, settings
+- [ ] 5.1.2 Role-based authorisation (owner, editor, viewer, reviewer)
+- [ ] 5.1.3 Organisation-level project isolation
+
+### 5.2 Collaboration & sharing
+- [ ] 5.2.1 Invite collaborators to projects
+- [ ] 5.2.2 Shared projects view on the dashboard
+- [ ] 5.2.3 Project share links with permission levels
+- [ ] 5.2.4 Community gallery submissions and remix where permitted
+
+### 5.3 Review & approval
+- [ ] 5.3.1 Review workflow on revisions
+- [ ] 5.3.2 Professional approval tracking backed by genuine review records only
+- [ ] 5.3.3 Audit logs
+
+### 5.4 Commercial features
+- [ ] 5.4.1 Billing integration (if required)
+- [ ] 5.4.2 Usage metering (jobs, compute, storage)
+- [ ] 5.4.3 Rate limiting per user/org
+- [ ] 5.4.4 Pricing page wired to real plans
+
+### 5.5 Production monitoring
+- [ ] 5.5.1 Structured logging across services
+- [ ] 5.5.2 Metrics and alerting
+- [ ] 5.5.3 Error tracking
+
+### Phase 5 Exit Gate
+- [ ] Two orgs cannot see each other's projects (authorisation tests)
+- [ ] Shared project access works with correct role limits
+- [ ] Review workflow records real reviewers and timestamps
+- [ ] Monitoring dashboards live
+
+---
+
+## Phase 6 — Deployment & operations hardening
+
+**Goal:** Reliable self-hosted deployment on a Hostinger VPS with DokPloy (4 vCPU / 16 GB RAM) (§22). Start early and finish here.
+
+### 6.1 Containers
+- [ ] 6.1.1 Dockerfile: web (frontend)
+- [ ] 6.1.2 Dockerfile: api
+- [ ] 6.1.3 Dockerfile: agent (Mastra)
+- [ ] 6.1.4 Dockerfile: cad-worker (SolidCraft, pinned)
+- [ ] 6.1.5 Dockerfile: bim-worker (IfcOpenShell, pinned)
+- [ ] 6.1.6 Workers run as restricted non-root service accounts
+
+### 6.2 Orchestration
+- [ ] 6.2.1 Docker Compose for local dev
+- [ ] 6.2.2 Docker Compose for production
+- [ ] 6.2.3 Windmill service integration
+- [ ] 6.2.4 Convex connection (cloud or self-hosted) documented
+- [ ] 6.2.5 Object storage connection
+- [ ] 6.2.6 Optional Neo4j profile
+
+### 6.3 DokPloy & VPS
+- [ ] 6.3.1 DokPloy configuration in `infrastructure/dokploy/`
+- [ ] 6.3.2 HTTPS reverse proxy
+- [ ] 6.3.3 CPU/RAM/disk limits per container
+- [ ] 6.3.4 Conservative worker concurrency limits
+- [ ] 6.3.5 Health checks and restart policies
+- [ ] 6.3.6 MCP servers never exposed to unauthenticated traffic
+
+### 6.4 Operations
+- [ ] 6.4.1 Logs and resource measurement
+- [ ] 6.4.2 Backup strategy for storage and data
+- [ ] 6.4.3 Deployment docs in `docs/deployment/`
+- [ ] 6.4.4 Example environment config (no secrets)
+- [ ] 6.4.5 Deployment smoke tests
+
+### Phase 6 Exit Gate
+- [ ] Clean VPS deploy from docs alone succeeds
+- [ ] Smoke tests pass against the deployed stack
+- [ ] Load test: VPS survives the agreed number of concurrent model jobs
+
+---
+
+## Cross-cutting checklists (keep checking every phase)
+
+### X.1 Security (§21)
+- [ ] Authentication on all routes and APIs
+- [ ] Role-based authorisation and project isolation
+- [ ] Signed, expiring file URLs
+- [ ] Strict input validation with typed error responses and machine-readable codes (§19)
+- [ ] File type verification and upload size limits
+- [ ] Rate limiting
+- [ ] Secrets only in environment variables, never in the repo
+- [ ] Audit logs
+- [ ] Job timeouts and container resource limits
+- [ ] Dependency and secret scanning
+- [ ] Sandboxed file processing
+- [ ] Prompt-injection protection: uploads, web content and tool output treated as data
+- [ ] CAD/BIM workers limited to approved directories and operations
+- [ ] Pinned verified versions of engines and dependencies
+- [ ] Third-party licence review before commercial distribution
+
+### X.2 Testing (§25)
+- [ ] Unit tests
+- [ ] Schema validation tests
+- [ ] API integration tests
+- [ ] MCP integration tests
+- [ ] Geometry measurement tests
+- [ ] Design modification tests
+- [ ] Revision restoration tests
+- [ ] File export tests
+- [ ] Authorisation tests
+- [ ] Worker isolation tests
+- [ ] Frontend interaction tests
+- [ ] Deployment smoke tests
+- [ ] Reference projects
+  - [ ] Rectangular box
+  - [ ] Open-top enclosure
+  - [ ] Plate with mounting holes
+  - [ ] Simple cylindrical component
+  - [ ] Simple mechanical assembly
+  - [ ] Single rectangular room
+  - [ ] Single-storey building with openings
+
+### X.3 API surface (§19)
+- [ ] Create/update projects
+- [ ] Create design jobs / get status / cancel
+- [ ] Send agent messages
+- [ ] Retrieve/restore revisions
+- [ ] Import/export design files
+- [ ] Retrieve validation reports
+- [ ] Retrieve component properties
+- [ ] Update parameters
+- [ ] Generate BOM
+- [ ] Create project shares
+
+### X.4 Documentation
+- [ ] `docs/architecture/` up to date
+- [ ] `docs/API/` up to date
+- [ ] `docs/deployment/` up to date
+- [ ] `docs/engine-integration/` up to date (SolidCraft, IfcOpenShell)
+- [ ] `docs/design-decisions/` ADRs current
+
+### X.5 Integrity rules (§24, §26)
+- [ ] No image-generation model standing in for a geometry engine
+- [ ] No invented APIs, package names or CAD commands
+- [ ] No non-functional buttons, placeholder workflows or fake success messages in production UI
+- [ ] No format advertised before its full workflow is verified
+- [ ] Models never shown as certified or construction-ready only because geometry validation passed
+
+---
+
+## Change log
+
+| Date | Phase / Task | Change | By |
+|---|---|---|---|
+| 2026-12-22 | — | Phases checker created | Claude |
+| 2026-12-22 | Phase 0 | Ticked 0.1–0.7 (all 60 tasks) and exit gate items 1, 2, 5. Engine verified: box 100 mm³, enclosure 71,771.49 mm³ = analytic; parametric round trip; STEP/GLB export; MCP sandbox refusal | Claude |
+| 2026-12-22 | Phase 1 | Ticked 91 items incl. AC1, AC4, AC5, AC12–AC14 + both reference tests. Left open with notes: 1.5.9, 1.6.1, 1.7.1, 1.11.2–4, 1.11.8, 1.12.2–5, 1.14.1, AC2, AC3, AC6, AC15 | Claude |

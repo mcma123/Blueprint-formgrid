@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "formgrid",
+      "credentials": [{ "accessKey": "REPLACE_ME", "secretKey": "REPLACE_ME" }],
+      "actions": ["Read:formgrid", "Write:formgrid", "List:formgrid"]
+    }
+  ]
+}

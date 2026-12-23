@@ -1,0 +1,12 @@
+{"commands": [
+  {"command": "parameters.add", "params": {"name": "length", "expression": "120 mm"}},
+  {"command": "parameters.add", "params": {"name": "width", "expression": "80 mm"}},
+  {"command": "parameters.add", "params": {"name": "height", "expression": "40 mm"}},
+  {"command": "parameters.add", "params": {"name": "wall", "expression": "3 mm"}},
+  {"command": "solid.box", "params": {"length": "length", "width": "width", "height": "height", "corner": [0, 0, 0], "body_name": "Housing"}},
+  {"command": "solid.shell", "params": {"faces": [[60, 40, 40]], "thickness": "wall", "direction": "inside"}},
+  {"command": "solid.hole", "params": {"position": [10, 10, 3], "diameter": 3.2, "depth": 3}},
+  {"command": "solid.hole", "params": {"position": [110, 10, 3], "diameter": 3.2, "depth": 3}},
+  {"command": "solid.hole", "params": {"position": [10, 70, 3], "diameter": 3.2, "depth": 3}},
+  {"command": "solid.hole", "params": {"position": [110, 70, 3], "diameter": 3.2, "depth": 3}}
+]}

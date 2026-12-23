@@ -1,0 +1,46 @@
+{
+  "name": "formgrid",
+  "private": true,
+  "description": "FORMGRID: agentic AI engineering and design platform (product name is configurable, see packages/configuration).",
+  "type": "module",
+  "packageManager": "pnpm@10.17.1",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "lint": "eslint .",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test && pnpm test:convex",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "verify:solidcraft": "python -I infrastructure/scripts/verify_solidcraft.py",
+    "verify:bim": "cd apps/bim-worker && uv run pytest -q",
+    "smoke:e2e": "tsx infrastructure/scripts/e2e-smoke.ts",
+    "test:convex": "vitest run --config tests/convex/vitest.config.ts",
+    "demo:assets": "tsx infrastructure/scripts/build-demo-assets.ts"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "5.0.0",
+    "@eslint/js": "10.0.1",
+    "@formgrid/cad-adapter": "workspace:*",
+    "@types/node": "24.19.5",
+    "convex-test": "0.0.76",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "jose": "6.3.1",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
+    "turbo": "2.11.17",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@convex-dev/auth": "2.1.0",
+    "@formgrid/design-schema": "workspace:*",
+    "@formgrid/shared": "workspace:*",
+    "aws4fetch": "1.0.20",
+    "convex": "1.52.0"
+  }
+}

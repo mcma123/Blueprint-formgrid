@@ -1,0 +1,6 @@
+{"commands": [
+  {"command": "parameters.add", "params": {"name": "length", "expression": "10 mm"}},
+  {"command": "parameters.add", "params": {"name": "width", "expression": "5 mm"}},
+  {"command": "parameters.add", "params": {"name": "height", "expression": "2 mm"}},
+  {"command": "solid.box", "params": {"length": "length", "width": "width", "height": "height", "body_name": "Box"}}
+]}

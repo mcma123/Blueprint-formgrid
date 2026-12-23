@@ -1,0 +1,17 @@
+{
+  "name": "@formgrid/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared utilities and types used by every app (errors, ids, results).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "aws4fetch": "1.0.20"
+  }
+}

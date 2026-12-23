@@ -1,0 +1,14 @@
+{
+  "name": "@formgrid/geometry-validation",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deterministic geometry validation checks (dimensions, topology, overlaps, boundaries).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  }
+}

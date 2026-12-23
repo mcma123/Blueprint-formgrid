@@ -1,0 +1,14 @@
+{
+  "name": "@formgrid/file-export",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Export records and format registry: only formats verified end to end are advertised.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  }
+}

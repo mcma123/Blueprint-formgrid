@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+.venv/
+__pycache__/
+*.pyc
+
+# Build output
+dist/
+build/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# Environment and secrets: never commit real values
+.env
+.env.*
+!.env.example
+
+# Local engine checkouts, venvs and spike output (see docs/engine-integration)
+.vendor/
+
+# Convex generated code is committed (imported by web, worker and tests)
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# local caches and test work dirs
+.cache/
+.test-work/
+.data/
+
+# real SeaweedFS credentials
+infrastructure/compose/seaweedfs-s3.json

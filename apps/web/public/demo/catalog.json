@@ -1,0 +1,505 @@
+{
+  "generatedAt": "2026-12-22T14:53:38.891Z",
+  "demos": [
+    {
+      "id": "pi4-enclosure",
+      "title": "Raspberry Pi 4 enclosure",
+      "category": "electronics_enclosure",
+      "label": "Electronics",
+      "brief": "Design an enclosure for a Raspberry Pi 4 with ventilation and mounting holes.",
+      "componentType": "enclosure",
+      "parameters": {
+        "length": 100,
+        "width": 75,
+        "height": 35,
+        "wallThickness": 2.5,
+        "holeDiameter": 2.7,
+        "holeSpacingX": 58,
+        "holeSpacingY": 49,
+        "ventSlotCount": 6,
+        "ventSlotWidth": 3,
+        "ventSlotHeight": 12
+      },
+      "engine": "SolidCraft 0.69.1",
+      "measured": {
+        "size": [
+          100,
+          75,
+          35
+        ],
+        "volumeMm3": 45237.744,
+        "faces": 63
+      },
+      "features": [
+        {
+          "name": "Box1",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Shell1",
+          "type": "ShellFeature"
+        },
+        {
+          "name": "Hole1",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Hole2",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Hole3",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Hole4",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Box2",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box3",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box4",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box5",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box6",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box7",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box8",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box9",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box10",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box11",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box12",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box13",
+          "type": "BoxFeature"
+        }
+      ],
+      "parametersMm": [
+        {
+          "name": "part_length",
+          "key": "length",
+          "valueMm": 100
+        },
+        {
+          "name": "part_width",
+          "key": "width",
+          "valueMm": 75
+        },
+        {
+          "name": "part_height",
+          "key": "height",
+          "valueMm": 35
+        },
+        {
+          "name": "part_wallThickness",
+          "key": "wallThickness",
+          "valueMm": 2.5
+        },
+        {
+          "name": "part_holeDiameter",
+          "key": "holeDiameter",
+          "valueMm": 2.7
+        },
+        {
+          "name": "part_holeSpacingX",
+          "key": "holeSpacingX",
+          "valueMm": 58
+        },
+        {
+          "name": "part_holeSpacingY",
+          "key": "holeSpacingY",
+          "valueMm": 49
+        },
+        {
+          "name": "part_ventSlotWidth",
+          "key": "ventSlotWidth",
+          "valueMm": 3
+        },
+        {
+          "name": "part_ventSlotHeight",
+          "key": "ventSlotHeight",
+          "valueMm": 12
+        }
+      ]
+    },
+    {
+      "id": "controller-housing",
+      "title": "Conveyor controller housing",
+      "category": "industrial_machinery",
+      "label": "Industrial machinery",
+      "brief": "A 160 × 90 × 60 mm housing for a conveyor motor controller, 3 mm walls, M4 mounting holes and side vents.",
+      "componentType": "enclosure",
+      "parameters": {
+        "length": 160,
+        "width": 90,
+        "height": 60,
+        "wallThickness": 3,
+        "holeDiameter": 4.5,
+        "holeSpacingX": 130,
+        "holeSpacingY": 60,
+        "ventSlotCount": 10,
+        "ventSlotWidth": 4,
+        "ventSlotHeight": 24
+      },
+      "engine": "SolidCraft 0.69.1",
+      "measured": {
+        "size": [
+          160,
+          90,
+          60
+        ],
+        "volumeMm3": 120697.148,
+        "faces": 95
+      },
+      "features": [
+        {
+          "name": "Box1",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Shell1",
+          "type": "ShellFeature"
+        },
+        {
+          "name": "Hole1",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Hole2",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Hole3",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Hole4",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Box2",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box3",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box4",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box5",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box6",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box7",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box8",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box9",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box10",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box11",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box12",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box13",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box14",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box15",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box16",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box17",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box18",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box19",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box20",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Box21",
+          "type": "BoxFeature"
+        }
+      ],
+      "parametersMm": [
+        {
+          "name": "part_length",
+          "key": "length",
+          "valueMm": 160
+        },
+        {
+          "name": "part_width",
+          "key": "width",
+          "valueMm": 90
+        },
+        {
+          "name": "part_height",
+          "key": "height",
+          "valueMm": 60
+        },
+        {
+          "name": "part_wallThickness",
+          "key": "wallThickness",
+          "valueMm": 3
+        },
+        {
+          "name": "part_holeDiameter",
+          "key": "holeDiameter",
+          "valueMm": 4.5
+        },
+        {
+          "name": "part_holeSpacingX",
+          "key": "holeSpacingX",
+          "valueMm": 130
+        },
+        {
+          "name": "part_holeSpacingY",
+          "key": "holeSpacingY",
+          "valueMm": 60
+        },
+        {
+          "name": "part_ventSlotWidth",
+          "key": "ventSlotWidth",
+          "valueMm": 4
+        },
+        {
+          "name": "part_ventSlotHeight",
+          "key": "ventSlotHeight",
+          "valueMm": 24
+        }
+      ]
+    },
+    {
+      "id": "sensor-plate",
+      "title": "Sensor mounting plate",
+      "category": "mechanical",
+      "label": "Mechanical",
+      "brief": "A 120 × 80 mm plate, 6 mm thick, with four M5 clearance holes on a 100 × 60 mm pattern.",
+      "componentType": "plate",
+      "parameters": {
+        "length": 120,
+        "width": 80,
+        "thickness": 6,
+        "holeDiameter": 5.5,
+        "holeSpacingX": 100,
+        "holeSpacingY": 60
+      },
+      "engine": "SolidCraft 0.69.1",
+      "measured": {
+        "size": [
+          120,
+          80,
+          6
+        ],
+        "volumeMm3": 57029.801,
+        "faces": 10
+      },
+      "features": [
+        {
+          "name": "Box1",
+          "type": "BoxFeature"
+        },
+        {
+          "name": "Hole1",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Hole2",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Hole3",
+          "type": "HoleFeature"
+        },
+        {
+          "name": "Hole4",
+          "type": "HoleFeature"
+        }
+      ],
+      "parametersMm": [
+        {
+          "name": "part_length",
+          "key": "length",
+          "valueMm": 120
+        },
+        {
+          "name": "part_width",
+          "key": "width",
+          "valueMm": 80
+        },
+        {
+          "name": "part_thickness",
+          "key": "thickness",
+          "valueMm": 6
+        },
+        {
+          "name": "part_holeDiameter",
+          "key": "holeDiameter",
+          "valueMm": 5.5
+        },
+        {
+          "name": "part_holeSpacingX",
+          "key": "holeSpacingX",
+          "valueMm": 100
+        },
+        {
+          "name": "part_holeSpacingY",
+          "key": "holeSpacingY",
+          "valueMm": 60
+        }
+      ]
+    },
+    {
+      "id": "roller-blank",
+      "title": "Conveyor roller blank",
+      "category": "mechanical",
+      "label": "Mechanical",
+      "brief": "A Ø40 mm roller blank, 120 mm long.",
+      "componentType": "cylinder",
+      "parameters": {
+        "diameter": 40,
+        "height": 120
+      },
+      "engine": "SolidCraft 0.69.1",
+      "measured": {
+        "size": [
+          40,
+          40,
+          120
+        ],
+        "volumeMm3": 150796.447,
+        "faces": 3
+      },
+      "features": [
+        {
+          "name": "Cylinder1",
+          "type": "CylinderFeature"
+        }
+      ],
+      "parametersMm": [
+        {
+          "name": "part_diameter",
+          "key": "diameter",
+          "valueMm": 40
+        },
+        {
+          "name": "part_height",
+          "key": "height",
+          "valueMm": 120
+        }
+      ]
+    },
+    {
+      "id": "calibration-block",
+      "title": "3D-print calibration block",
+      "category": "product",
+      "label": "3D-printable",
+      "brief": "A 50 × 25 × 10 mm calibration block for checking printer accuracy.",
+      "componentType": "box",
+      "parameters": {
+        "length": 50,
+        "width": 25,
+        "height": 10
+      },
+      "engine": "SolidCraft 0.69.1",
+      "measured": {
+        "size": [
+          50,
+          25,
+          10
+        ],
+        "volumeMm3": 12500,
+        "faces": 6
+      },
+      "features": [
+        {
+          "name": "Box1",
+          "type": "BoxFeature"
+        }
+      ],
+      "parametersMm": [
+        {
+          "name": "part_length",
+          "key": "length",
+          "valueMm": 50
+        },
+        {
+          "name": "part_width",
+          "key": "width",
+          "valueMm": 25
+        },
+        {
+          "name": "part_height",
+          "key": "height",
+          "valueMm": 10
+        }
+      ]
+    }
+  ]
+}

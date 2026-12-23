@@ -1,0 +1,15 @@
+.vendor/
+node_modules/
+dist/
+coverage/
+pnpm-lock.yaml
+convex/_generated/
+docs/engine-integration/solidcraft/commands*.json
+docs/engine-integration/solidcraft/mcp-tools-schemas.json
+phases checker.md
+packages/cad-adapter/fixtures/**/*.json
+apps/web/public/demo/catalog.json
+apps/web/dist
+convex/_generated
+AGENTS.md
+CLAUDE.md

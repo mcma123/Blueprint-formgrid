@@ -1,0 +1,22 @@
+{
+  "name": "@formgrid/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Development object store (signed URLs). The application API itself is Convex.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "tsx src/main.ts",
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@formgrid/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "4.23.16"
+  }
+}

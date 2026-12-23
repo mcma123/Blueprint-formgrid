@@ -1,0 +1,25 @@
+{
+  "name": "@formgrid/cad-worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Background worker that runs SolidCraft design jobs through @formgrid/cad-adapter.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "tsx --env-file-if-exists=../../.env.local src/main.ts",
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@formgrid/cad-adapter": "workspace:*",
+    "@formgrid/design-schema": "workspace:*",
+    "@formgrid/shared": "workspace:*",
+    "convex": "1.52.0"
+  },
+  "devDependencies": {
+    "tsx": "4.23.16"
+  }
+}

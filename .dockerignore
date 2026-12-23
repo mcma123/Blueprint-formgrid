@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/.turbo
+.git
+.vendor
+.data
+.cache
+**/.test-work
+**/.cache
+.env
+.env.*
+!.env.example
+**/.venv

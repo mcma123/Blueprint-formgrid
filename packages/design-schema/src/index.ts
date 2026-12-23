@@ -1,0 +1,8 @@
+/**
+ * @formgrid/design-schema: the versioned universal design specification (§10).
+ * Shared by web, API, agent and workers so data shapes never drift apart.
+ */
+export * from "./units.js";
+export * from "./spec.js";
+export * from "./mechanical.js";
+export * from "./agent-protocol.js";

@@ -1,0 +1,14 @@
+{
+  "name": "@formgrid/agent-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Typed Mastra tools that call the design job API; agents never talk to engines directly.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@formgrid/design-schema",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Versioned universal design specification schema shared by web, API, agent and workers.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}
