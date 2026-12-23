@@ -121,8 +121,8 @@
 ### Phase 0 Exit Gate
 - [x] SolidCraft runs locally and the tool schemas are documented from the installed version
 - [x] A basic shape was created, measured, saved and exported through MCP by hand
-- [ ] ADRs 001–006 committed
-  > Written in `docs/design-decisions/`. Pending: your approval to make the first git commit.
+- [x] ADRs 001–006 committed
+  > In commit 8ec492e on `main` (2026-12-23).
 - [ ] Monorepo builds, lints and tests green in CI
   > Green **locally** (lint, typecheck, 23 TS tests, 3 Python tests, 14 engine checks, audit). Pending: push to a GitHub remote so the CI workflow runs.
 - [x] `design-schema` package published inside the workspace with passing tests
@@ -682,3 +682,4 @@
 | 2026-12-22 | — | Phases checker created | Claude |
 | 2026-12-22 | Phase 0 | Ticked 0.1–0.7 (all 60 tasks) and exit gate items 1, 2, 5. Engine verified: box 100 mm³, enclosure 71,771.49 mm³ = analytic; parametric round trip; STEP/GLB export; MCP sandbox refusal | Claude |
 | 2026-12-22 | Phase 1 | Ticked 91 items incl. AC1, AC4, AC5, AC12–AC14 + both reference tests. Left open with notes: 1.5.9, 1.6.1, 1.7.1, 1.11.2–4, 1.11.8, 1.12.2–5, 1.14.1, AC2, AC3, AC6, AC15 | Claude |
+| 2026-12-23 | Phase 0 | Ticked exit gate "ADRs committed" (first commit 8ec492e on main). CI green still pending a GitHub remote | Claude |
