@@ -188,6 +188,20 @@ export const restore = mutation({
       const { _id, _creationTime, revisionId: _rid, ...rest } = a;
       await ctx.db.insert("artifacts", { ...rest, revisionId: newId, createdAt: now });
     }
+    for (const row of await ctx.db
+      .query("components")
+      .withIndex("by_revision", (q) => q.eq("revisionId", src._id))
+      .collect()) {
+      const { _id, _creationTime, revisionId: _rid, ...rest } = row;
+      await ctx.db.insert("components", { ...rest, revisionId: newId });
+    }
+    for (const row of await ctx.db
+      .query("relationships")
+      .withIndex("by_revision", (q) => q.eq("revisionId", src._id))
+      .collect()) {
+      const { _id, _creationTime, revisionId: _rid, ...rest } = row;
+      await ctx.db.insert("relationships", { ...rest, revisionId: newId });
+    }
     const report = await ctx.db
       .query("validationReports")
       .withIndex("by_revision", (q) => q.eq("revisionId", src._id))

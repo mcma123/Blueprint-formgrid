@@ -310,7 +310,7 @@ function checkConstraint(
 
 const ascii = (b: Uint8Array) => String.fromCharCode(...b);
 
-function checkExport(x: ExportCheck): Finding {
+export function checkExport(x: ExportCheck): Finding {
   const check = `export.${x.kind}`;
   const head = ascii(x.head);
   const tail = ascii(x.tail);
@@ -334,6 +334,24 @@ function checkExport(x: ExportCheck): Finding {
       why = binaryOk ? `binary STL, ${triangles} triangles` : "STL structure";
       break;
     }
+    case "iges": {
+      // IGES: 80-column records; the first is a Start (S) record, the last the Terminate (T) one.
+      const first = head.split(/\r?\n/)[0] ?? "";
+      ok &&=
+        first.length >= 73 &&
+        first[72] === "S" &&
+        /T\s+1\s*$/.test(tail.trimEnd().split(/\r?\n/).pop() ?? "");
+      why = "IGES Start and Terminate records";
+      break;
+    }
+    case "obj":
+      ok &&= /(^|\n)v\s+-?\d/.test(head) && /(^|\n)f\s+\d/.test(head + tail);
+      why = "OBJ vertex and face records";
+      break;
+    case "3mf":
+      ok &&= x.head[0] === 0x50 && x.head[1] === 0x4b && x.head[2] === 0x03 && x.head[3] === 0x04;
+      why = "3MF (ZIP container)";
+      break;
     case "native":
       ok &&= x.bytes > 64;
       why = "non-empty native design file";

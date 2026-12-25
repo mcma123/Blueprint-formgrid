@@ -418,6 +418,65 @@ async function viewportChecks() {
   );
 }
 
+/** Phase 4: an assembly built by the CAD worker, seen in the Assembly mode. */
+async function assemblyChecks() {
+  const ns = convexUrl.replace(/[^a-zA-Z0-9]/g, "");
+  client.setAuth(await evaluate<string>(`localStorage.getItem("__convexAuthJWT_${ns}")`));
+  const pid = await client.mutation(api.projects.create, {
+    name: `UI check assembly ${suffix}`,
+    category: "mechanical",
+  });
+  const { jobId } = await client.mutation(api.specifications.submitSpec, {
+    projectId: pid,
+    spec: {
+      schemaVersion: "1.0",
+      projectType: "mechanical",
+      name: "Post on plate",
+      units: "mm",
+      components: [
+        {
+          id: "plate",
+          type: "box",
+          name: "Base plate",
+          parameters: { length: 100, width: 60, height: 10 },
+        },
+        {
+          id: "post",
+          type: "cylinder",
+          name: "Post",
+          parameters: { diameter: 20, height: 50 },
+          placement: { position: [50, 30, 10] },
+        },
+      ],
+      relationships: [{ type: "mountedOn", source: "post", target: "plate" }],
+    },
+  });
+  const j = await waitJob(jobId);
+  check("assembly built by the CAD worker", j.status === "completed", j.status);
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${pid}` });
+  await waitFor(`document.querySelector('nav[aria-label="Workspace modes"]')`, 45000);
+  await waitFor(
+    `[...document.querySelectorAll('nav[aria-label="Workspace modes"] button')].some(b => b.textContent.trim() === "Assembly")`,
+    20000,
+  );
+  await clickMode("Assembly");
+  check(
+    "Assembly mode lists the parts, no interference, and what each change affects",
+    await waitFor(
+      `/Base plate/.test(document.body.innerText) && /no two parts overlap/i.test(document.body.innerText) && /Changing it affects/i.test(document.body.innerText) && /Post/.test(document.body.innerText)`,
+      15000,
+    ),
+  );
+  await shot("40-assembly");
+  await clickButton("Isolate in 3D");
+  check(
+    "isolating a part switches to the 3D model",
+    await waitFor(`document.querySelector('canvas')`, 20000),
+  );
+  await sleep(2000);
+  await shot("41-assembly-isolated");
+}
+
 /** Phase 3: an architectural project built by the BIM worker, seen in the studio. */
 async function buildingChecks() {
   const ns = convexUrl.replace(/[^a-zA-Z0-9]/g, "");
@@ -642,6 +701,7 @@ try {
   await shot("06-parts");
 
   await buildingChecks();
+  await assemblyChecks();
 
   check("no uncaught page exceptions", errors.length === 0, errors.slice(0, 3).join(" | "));
   if (recovered.length)

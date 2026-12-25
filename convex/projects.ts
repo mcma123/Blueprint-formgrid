@@ -173,7 +173,19 @@ export const remove = mutation({
         .collect()) {
         await ctx.db.delete(rep._id);
       }
+      for (const t of ["components", "relationships"] as const)
+        for (const row of await ctx.db
+          .query(t)
+          .withIndex("by_revision", (q) => q.eq("revisionId", r._id))
+          .collect())
+          await ctx.db.delete(row._id);
       await ctx.db.delete(r._id);
+    }
+    for (const l of await ctx.db
+      .query("partListings")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .collect()) {
+      await ctx.db.delete(l._id);
     }
     for (const p of await ctx.db
       .query("proposedChanges")

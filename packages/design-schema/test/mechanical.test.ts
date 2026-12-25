@@ -111,9 +111,33 @@ describe("resolveMechanicalComponents", () => {
     expect(r.issues[0]!.message).toContain("cannot be built yet");
   });
 
-  it("refuses more than one part in Phase 1", () => {
-    const b = { id: "a", type: "box", parameters: { length: 1, width: 1, height: 1 } };
-    const r = resolveMechanicalComponents(spec([b, { ...b, id: "b" }]));
-    expect(r.ok).toBe(false);
+  it("resolves an assembly with placements in mm, and refuses duplicate part names (Phase 4)", () => {
+    const b = {
+      id: "a",
+      type: "box",
+      name: "Base",
+      parameters: { length: 100, width: 60, height: 10 },
+    };
+    const post = {
+      id: "b",
+      type: "cylinder",
+      name: "Post",
+      parameters: { diameter: 20, height: 50 },
+      placement: {
+        position: [5, 3, 1] as [number, number, number],
+        rotation: { axis: "X" as const, angleDeg: 90 as const },
+      },
+    };
+    const s = spec([b, post]);
+    s.units = "cm";
+    const r = resolveMechanicalComponents(s);
+    expect(r.ok, JSON.stringify(r.ok ? "" : r.issues)).toBe(true);
+    if (!r.ok) return;
+    expect(r.components[1]!.placement).toEqual({
+      position: [50, 30, 10],
+      rotation: { axis: "X", angleDeg: 90 },
+    });
+    const dup = resolveMechanicalComponents(spec([b, { ...b, id: "c" }]));
+    expect(dup.ok).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import { appError, requireWorker } from "./permissions";
 import {
   artifactKind,
   bodyInspection,
+  assemblySummary,
   buildingSummary,
   designEngine,
   featureRef,
@@ -205,6 +206,7 @@ export const completeJob = mutation({
     operations: v.array(operationRecord),
     features: v.array(featureRef),
     inspection: v.optional(bodyInspection),
+    assembly: v.optional(assemblySummary),
     measured: v.object({
       volumeMm3: v.number(),
       bboxMin: v.array(v.number()),
@@ -348,6 +350,7 @@ interface SavedRevisionInput {
   features?: Doc<"designRevisions">["features"];
   inspection?: Doc<"designRevisions">["inspection"];
   building?: Doc<"designRevisions">["building"];
+  assembly?: Doc<"designRevisions">["assembly"];
   measured: Doc<"designRevisions">["measured"];
   validation: {
     status: Doc<"designRevisions">["validationStatus"];
@@ -416,6 +419,7 @@ async function saveRevision(ctx: MutationCtx, job: Doc<"designJobs">, a: SavedRe
     ...(a.features ? { features: a.features } : {}),
     ...(a.inspection ? { inspection: a.inspection } : {}),
     ...(a.building ? { building: a.building } : {}),
+    ...(a.assembly ? { assembly: a.assembly } : {}),
     ...(job.change ? { change: job.change } : {}),
     engineVersion: a.engineVersion,
     validationStatus: a.validation.status,
@@ -423,6 +427,7 @@ async function saveRevision(ctx: MutationCtx, job: Doc<"designJobs">, a: SavedRe
     createdBy: job.ownerId,
     createdAt: now,
   });
+  await recordComponents(ctx, project._id, revisionId, job.specificationId, a);
   for (const f of a.files) {
     await ctx.db.insert("artifacts", {
       projectId: project._id,
@@ -477,6 +482,77 @@ async function saveRevision(ctx: MutationCtx, job: Doc<"designJobs">, a: SavedRe
     updatedAt: now,
   });
   return { project, revisionId, number, operation, failed };
+}
+
+/** Components and relationships of a revision (4.3.2), for the BOM, impact analysis and graph. */
+async function recordComponents(
+  ctx: MutationCtx,
+  projectId: Id<"projects">,
+  revisionId: Id<"designRevisions">,
+  specificationId: Id<"designSpecifications">,
+  a: SavedRevisionInput,
+): Promise<void> {
+  const specDoc = await ctx.db.get(specificationId);
+  const spec = (specDoc?.spec ?? {}) as {
+    components?: { id: string; type: string; name?: string; quantity?: number }[];
+    relationships?: { type: string; source: string; target: string }[];
+  };
+  const rows: {
+    componentId: string;
+    name: string;
+    type: string;
+    quantity: number;
+    material?: string;
+    properties: unknown;
+  }[] = [];
+  const rels: { source: string; target: string; type: string }[] = [];
+  if (a.building) {
+    for (const e of a.building.elements) {
+      rows.push({
+        componentId: e.globalId,
+        name: e.name,
+        type: e.ifcClass,
+        quantity: 1,
+        ...(e.material ? { material: e.material } : {}),
+        properties: { storey: e.storey, volumeM3: e.volumeM3, specId: e.specId ?? null },
+      });
+      rels.push({ source: `storey:${e.storey}`, target: e.globalId, type: "contains" });
+    }
+  } else if (a.assembly) {
+    for (const p of a.assembly.parts)
+      rows.push({
+        componentId: p.id,
+        name: p.name,
+        type: spec.components?.find((c) => c.id === p.id)?.type ?? "part",
+        quantity: p.quantity,
+        ...(p.material ? { material: p.material } : {}),
+        properties: {
+          bboxMin: p.bboxMin,
+          bboxMax: p.bboxMax,
+          volumeMm3: p.volumeMm3,
+          massG: p.massG ?? null,
+        },
+      });
+  } else {
+    for (const c of spec.components ?? [])
+      rows.push({
+        componentId: c.id,
+        name: c.name ?? c.id,
+        type: c.type,
+        quantity: c.quantity ?? 1,
+        ...(a.inspection?.material ? { material: a.inspection.material } : {}),
+        properties: {
+          bboxMin: a.measured.bboxMin,
+          bboxMax: a.measured.bboxMax,
+          volumeMm3: a.measured.volumeMm3,
+          massG: a.inspection?.massG ?? null,
+        },
+      });
+  }
+  for (const r of spec.relationships ?? [])
+    rels.push({ source: r.source, target: r.target, type: r.type });
+  for (const r of rows) await ctx.db.insert("components", { projectId, revisionId, ...r });
+  for (const r of rels) await ctx.db.insert("relationships", { projectId, revisionId, ...r });
 }
 
 async function failInternal(

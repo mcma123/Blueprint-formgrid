@@ -46,11 +46,20 @@ import { ArchitectureView } from "./ArchitectureView";
 import { BuildingForm } from "./BuildingForm";
 import { BuildingProperties } from "./BuildingProperties";
 import { BomView } from "./BomView";
+import { AssemblyView } from "./AssemblyView";
 import { useSignedUrl } from "./useDownload";
 import type { StoredSpec } from "./types";
 
 type Theme = "dark" | "light" | "blueprint";
-type Mode = "design" | "model" | "blueprint" | "architecture" | "parts" | "validation" | "history";
+type Mode =
+  | "design"
+  | "model"
+  | "assembly"
+  | "blueprint"
+  | "architecture"
+  | "parts"
+  | "validation"
+  | "history";
 type LeftTab = "chat" | "parameters" | "brief";
 
 /** Modes per project type (§5.4): only modes that do something for this project are shown. */
@@ -199,7 +208,13 @@ export function Studio() {
   );
   const colors = VIEWER_COLORS[theme];
   const architectural = project?.category === "architectural";
-  const modes = MODES[architectural ? "architectural" : "default"]!;
+  const baseModes = MODES[architectural ? "architectural" : "default"]!;
+  // Assembly mode only when the revision on screen is an assembly (Phase 4).
+  const modes = revision?.assembly
+    ? baseModes.flatMap((m) =>
+        m.id === "model" ? [m, { id: "assembly" as Mode, label: "Assembly" }] : [m],
+      )
+    : baseModes;
   // Storey isolation (§14.3): hide every element that is not on the chosen storey.
   const storeyHidden =
     storey !== "all" && revision?.building
@@ -216,7 +231,21 @@ export function Studio() {
   const center = (() => {
     if (mode === "parts")
       return (
-        <BomView revisionId={revisionId ?? undefined} projectName={project?.name ?? "project"} />
+        <BomView
+          revisionId={revisionId ?? undefined}
+          projectName={project?.name ?? "project"}
+          projectId={projectId}
+        />
+      );
+    if (mode === "assembly")
+      return (
+        <AssemblyView
+          revision={revisionId ? revision : null}
+          onIsolate={(body) => {
+            setIsolated(body);
+            setMode("model");
+          }}
+        />
       );
     if (mode === "architecture")
       return (

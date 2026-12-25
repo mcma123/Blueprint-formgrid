@@ -309,7 +309,7 @@ export class CadSession {
       throw new CadError("UNSUPPORTED_FORMAT", `export format "${format}" is not verified`);
     const r = await this.tool<{ path: string; bytes: number }>("export", {
       path: this.filePath(baseName, spec.extension),
-      ...(format === "step" ? {} : { quality }),
+      ...(format === "step" || format === "iges" ? {} : { quality }),
     });
     return { path: r.path, bytes: r.bytes };
   }

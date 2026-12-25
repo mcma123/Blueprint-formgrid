@@ -19,6 +19,7 @@ import type * as lib_repair from "../lib/repair.js";
 import type * as lib_storage from "../lib/storage.js";
 import type * as messages from "../messages.js";
 import type * as permissions from "../permissions.js";
+import type * as procurement from "../procurement.js";
 import type * as projects from "../projects.js";
 import type * as proposals from "../proposals.js";
 import type * as revisions from "../revisions.js";
@@ -45,6 +46,7 @@ declare const fullApi: ApiFromModules<{
   "lib/storage": typeof lib_storage;
   messages: typeof messages;
   permissions: typeof permissions;
+  procurement: typeof procurement;
   projects: typeof projects;
   proposals: typeof proposals;
   revisions: typeof revisions;

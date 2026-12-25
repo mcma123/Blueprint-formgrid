@@ -20,7 +20,8 @@
     "test:convex": "vitest run --config tests/convex/vitest.config.ts",
     "demo:assets": "tsx infrastructure/scripts/build-demo-assets.ts",
     "smoke:bim": "tsx infrastructure/scripts/e2e-bim.ts",
-    "smoke:agent": "tsx infrastructure/scripts/e2e-agent.ts"
+    "smoke:agent": "tsx infrastructure/scripts/e2e-agent.ts",
+    "smoke:assembly": "tsx infrastructure/scripts/e2e-assembly.ts"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",

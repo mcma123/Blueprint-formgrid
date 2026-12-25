@@ -10,5 +10,6 @@
 | [006](ADR-006-units-and-coordinates.md)            | Units and coordinate conventions                                |
 | [007](ADR-007-modification-drawings-validation.md) | In-place modification, engine drawings, whole-design validation |
 | [008](ADR-008-building-pipeline.md)                | Building pipeline: IFC authority, derived drawings, validation  |
+| [009](ADR-009-assemblies-and-engineering-data.md)  | Assemblies, BOM provenance, procurement, documentation, graph   |
 
 Also: [licences.md](licences.md) (third-party licence review).

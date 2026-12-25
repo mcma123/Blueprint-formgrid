@@ -37,8 +37,11 @@ const piDraft: DesignDraft = {
     ventSlotCount: 6,
     ventSlotWidth: 3,
     ventSlotHeight: 12,
+    cornerRadius: null,
     material: null,
   },
+  assemblyName: null,
+  assembly: null,
   requirements: [
     {
       text: "Enclosure for a Raspberry Pi with ventilation and mounting holes",
@@ -219,6 +222,58 @@ describe("agent HTTP server", () => {
       envVar: "ANTHROPIC_API_KEY",
     });
     expect(modelReadiness("anthropic/claude-sonnet-5-5", { ANTHROPIC_API_KEY: "x" }).ok).toBe(true);
+  });
+});
+
+describe("assemblies in drafts (Phase 4)", () => {
+  it("turns placed parts into one assembly specification with per-part materials", () => {
+    const base = {
+      ...piDraft.part!,
+      type: "box" as const,
+      name: "Base",
+      length: 100,
+      width: 60,
+      height: 10,
+      wallThickness: null,
+      holeDiameter: null,
+      holeSpacingX: null,
+      holeSpacingY: null,
+      ventSlotCount: null,
+      ventSlotWidth: null,
+      ventSlotHeight: null,
+      material: "aluminium",
+    };
+    const post = {
+      ...base,
+      type: "cylinder" as const,
+      name: "Post",
+      length: null,
+      width: null,
+      height: 50,
+      diameter: 20,
+      material: null,
+    };
+    const r = draftToSpecification(
+      {
+        ...piDraft,
+        part: null,
+        assemblyName: "Post on plate",
+        assembly: [
+          { ...base, x: 0, y: 0, z: 0, rotationAxis: null, rotationDeg: 0, quantity: 1 },
+          { ...post, x: 50, y: 30, z: 10, rotationAxis: "X", rotationDeg: 90, quantity: 4 },
+        ],
+      },
+      "mechanical",
+    );
+    expect(r.ok, JSON.stringify(r.ok ? "" : r.issues)).toBe(true);
+    if (!r.ok) return;
+    expect(r.spec.name).toBe("Post on plate");
+    expect(r.spec.components).toHaveLength(2);
+    expect(r.spec.components[1]).toMatchObject({
+      quantity: 4,
+      placement: { position: [50, 30, 10], rotation: { axis: "X", angleDeg: 90 } },
+    });
+    expect(r.spec.materials).toEqual([{ id: "m1", name: "aluminium", source: "user" }]);
   });
 });
 

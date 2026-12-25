@@ -2,7 +2,9 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { ConvexHttpClient } from "convex/browser";
 import {
+  buildAssemblyFromSpec,
   buildFromSpec,
+  type AssemblyResult,
   CadError,
   CommandRegistry,
   DRAWING_FORMATS,
@@ -10,6 +12,7 @@ import {
   locateEngine,
   modifyFromSpec,
   type BuildStage,
+  type CadExportFormat,
   type DesignResult,
   type EngineInfo,
   type FeatureRef,
@@ -68,6 +71,9 @@ const FILE_NAMES: Record<ProducedFile["kind"], { name: string; mime: string }> =
   glb: { name: "model.glb", mime: EXPORT_FORMATS.glb.mime },
   step: { name: "model.step", mime: EXPORT_FORMATS.step.mime },
   stl: { name: "model.stl", mime: EXPORT_FORMATS.stl.mime },
+  iges: { name: "model.igs", mime: EXPORT_FORMATS.iges.mime },
+  obj: { name: "model.obj", mime: EXPORT_FORMATS.obj.mime },
+  "3mf": { name: "model.3mf", mime: EXPORT_FORMATS["3mf"].mime },
   drawing_svg: { name: "drawing.svg", mime: DRAWING_FORMATS.svg.mime },
   drawing_svg_blueprint: { name: "drawing-blueprint.svg", mime: DRAWING_FORMATS.svg.mime },
   drawing_pdf: { name: "drawing.pdf", mime: DRAWING_FORMATS.pdf.mime },
@@ -167,7 +173,7 @@ export class CadWorker {
         workDir,
         fileBase: "design",
         spec,
-        exports: ["glb", "step", "stl"] as ("glb" | "step" | "stl")[],
+        exports: ["glb", "step", "stl", "iges", "obj", "3mf"] as CadExportFormat[],
         meshQuality: claim.meshQuality,
         callTimeoutMs: this.cfg.callTimeoutMs,
         onStage: (st: BuildStage) => this.progress(jobId, st),
@@ -193,9 +199,13 @@ export class CadWorker {
             ? { parentFeatures: claim.parent.features as FeatureRef[] }
             : {}),
         });
+      } else if (spec.components.length > 1) {
+        // Assemblies (Phase 4): each part in its own component, placed, interference-checked.
+        result = await buildAssemblyFromSpec(common);
       } else {
         result = await buildFromSpec(common);
       }
+      const assembly = (result as Partial<AssemblyResult>).assembly;
       log(
         `${claim.type}: ${result.validation.status}, ${result.measure.total.volume_mm3.toFixed(3)} mm³`,
       );
@@ -256,6 +266,29 @@ export class CadWorker {
                       massG: result.material.massG,
                     }
                   : {}),
+              },
+            }
+          : {}),
+        ...(assembly
+          ? {
+              assembly: {
+                parts: assembly.parts.map((p) => ({
+                  id: p.id,
+                  name: p.name,
+                  bodyName: p.bodyName,
+                  quantity: p.quantity,
+                  bboxMin: p.bboxMin,
+                  bboxMax: p.bboxMax,
+                  volumeMm3: p.volumeMm3,
+                  ...(p.material ? { material: p.material } : {}),
+                  ...(p.massG !== undefined ? { massG: p.massG } : {}),
+                })),
+                interferences: assembly.interferences.map((x) => ({
+                  a: x.a,
+                  b: x.b,
+                  volumeMm3: x.volume_mm3,
+                })),
+                pairsChecked: assembly.pairsChecked,
               },
             }
           : {}),

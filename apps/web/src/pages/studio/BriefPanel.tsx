@@ -53,6 +53,21 @@ export function BriefPanel({
           </ul>
         </div>
       )}
+      <button
+        onClick={() => {
+          const url = URL.createObjectURL(
+            new Blob([JSON.stringify(spec, null, 2)], { type: "application/json" }),
+          );
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = `${(spec.name ?? "specification").replace(/[^A-Za-z0-9_-]+/g, "_")}.spec.json`;
+          link.click();
+          URL.revokeObjectURL(url);
+        }}
+        className="label-tech border border-[var(--ws-border)] px-2 py-1 text-[9.5px] hover:border-[var(--ws-accent)]"
+      >
+        Download JSON specification
+      </button>
       <details>
         <summary className="label-tech cursor-pointer text-[9.5px] text-[var(--ws-muted)]">
           Raw specification JSON

@@ -34,6 +34,38 @@ export interface TranslatedDesign {
 
 const fmt = (n: number) => `${+n.toFixed(6)} mm`;
 
+/**
+ * Rounds the four vertical edges of a box standing on the origin (Phase 4, engine fillet). Edges
+ * are picked by a point at mid-height on each. Returns the exact volume removed:
+ * 4 × (r² − πr²/4) × h = (4 − π) r² h.
+ */
+function roundVerticalEdges(
+  length: number,
+  width: number,
+  height: number,
+  radiusParam: string,
+  radius: number,
+  bodyName: string,
+  emit: (c: EngineCommand) => void,
+): number {
+  const z = height / 2;
+  emit({
+    command: "solid.fillet",
+    params: {
+      body: bodyName,
+      edges: [
+        [0, 0, z],
+        [length, 0, z],
+        [length, width, z],
+        [0, width, z],
+      ],
+      radius: radiusParam,
+      tangent_chain: false,
+    },
+  });
+  return (4 - Math.PI) * radius * radius * height;
+}
+
 function paramName(componentId: string, key: string): string {
   return `${componentId.replace(/[^A-Za-z0-9_]/g, "_")}_${key}`;
 }
@@ -67,6 +99,17 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
         command: "solid.box",
         params: { length: L, width: W, height: H, corner: [0, 0, 0], body_name: bodyName },
       });
+      const boxCut = recipe.cornerRadius
+        ? roundVerticalEdges(
+            recipe.length,
+            recipe.width,
+            recipe.height,
+            P("cornerRadius", recipe.cornerRadius),
+            recipe.cornerRadius,
+            bodyName,
+            emit,
+          )
+        : 0;
       return {
         commands,
         commandGroups,
@@ -75,7 +118,7 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
         expected: {
           bboxMin: [0, 0, 0],
           bboxMax: [recipe.length, recipe.width, recipe.height],
-          volumeMm3: recipe.length * recipe.width * recipe.height,
+          volumeMm3: recipe.length * recipe.width * recipe.height - boxCut,
           bodyCount: 1,
           holes,
         },
@@ -114,6 +157,16 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
         params: { length: L, width: W, height: T, corner: [0, 0, 0], body_name: bodyName },
       });
       let volume = recipe.length * recipe.width * recipe.thickness;
+      if (recipe.cornerRadius)
+        volume -= roundVerticalEdges(
+          recipe.length,
+          recipe.width,
+          recipe.thickness,
+          P("cornerRadius", recipe.cornerRadius),
+          recipe.cornerRadius,
+          bodyName,
+          emit,
+        );
       if (recipe.mountingHoles) {
         volume -= addHoles(recipe.mountingHoles, L, W, T, recipe.thickness);
       }

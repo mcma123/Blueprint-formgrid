@@ -93,6 +93,9 @@ export const artifactKind = v.union(
   v.literal("glb"),
   v.literal("step"),
   v.literal("stl"),
+  v.literal("iges"),
+  v.literal("obj"),
+  v.literal("3mf"),
   v.literal("drawing_svg"),
   v.literal("drawing_svg_blueprint"),
   v.literal("drawing_pdf"),
@@ -106,6 +109,25 @@ export const artifactKind = v.union(
 );
 
 export const designEngine = v.union(v.literal("solidcraft"), v.literal("ifcopenshell"));
+
+/** Assembly summary (Phase 4): each part measured where placed, engine interference results. */
+export const assemblySummary = v.object({
+  parts: v.array(
+    v.object({
+      id: v.string(),
+      name: v.string(),
+      bodyName: v.string(),
+      quantity: v.number(),
+      bboxMin: v.array(v.number()),
+      bboxMax: v.array(v.number()),
+      volumeMm3: v.number(),
+      material: v.optional(v.string()),
+      massG: v.optional(v.number()),
+    }),
+  ),
+  interferences: v.array(v.object({ a: v.string(), b: v.string(), volumeMm3: v.number() })),
+  pairsChecked: v.number(),
+});
 
 /** Building summary measured from the IFC (Phase 3); absent on mechanical revisions. */
 export const buildingSummary = v.object({
@@ -221,6 +243,7 @@ export default defineSchema({
     features: v.optional(v.array(featureRef)),
     inspection: v.optional(bodyInspection),
     building: v.optional(buildingSummary),
+    assembly: v.optional(assemblySummary),
     change: v.optional(changeSummary),
     /** A restore points at the revision whose files and state it reinstates. */
     restoredFromRevisionId: v.optional(v.id("designRevisions")),
@@ -235,6 +258,42 @@ export default defineSchema({
     createdBy: v.id("users"),
     createdAt: v.number(),
   }).index("by_project_number", ["projectId", "number"]),
+
+  /** Components of each revision (4.3.2): parts, or building elements, with measured properties. */
+  components: defineTable({
+    projectId: v.id("projects"),
+    revisionId: v.id("designRevisions"),
+    componentId: v.string(),
+    name: v.string(),
+    type: v.string(),
+    quantity: v.number(),
+    material: v.optional(v.string()),
+    properties: v.any(),
+  }).index("by_revision", ["revisionId"]),
+
+  /** Relationships between a revision's components (4.3.2): from the spec, or IFC containment. */
+  relationships: defineTable({
+    projectId: v.id("projects"),
+    revisionId: v.id("designRevisions"),
+    source: v.string(),
+    target: v.string(),
+    type: v.string(),
+  }).index("by_revision", ["revisionId"]),
+
+  /** Supplier listings a user checked (4.5): always with a source URL, who and when. */
+  partListings: defineTable({
+    projectId: v.id("projects"),
+    componentKey: v.string(),
+    supplier: v.string(),
+    sourceUrl: v.string(),
+    manufacturer: v.optional(v.string()),
+    mpn: v.optional(v.string()),
+    price: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    availability: v.optional(v.string()),
+    verifiedAt: v.number(),
+    verifiedBy: v.id("users"),
+  }).index("by_project", ["projectId"]),
 
   conversations: defineTable({
     projectId: v.id("projects"),

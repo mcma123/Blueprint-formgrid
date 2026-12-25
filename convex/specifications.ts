@@ -163,3 +163,19 @@ export const submitBuilding = mutation({
     return enqueueBuildingBuild(ctx, { project, spec: parsed.spec, source: "manual" });
   },
 });
+
+/**
+ * A complete mechanical specification (API path, §19): single parts or assemblies (Phase 4).
+ * The same deterministic gate as every other source runs before anything is queued.
+ */
+export const submitSpec = mutation({
+  args: { projectId: v.id("projects"), spec: v.any() },
+  handler: async (ctx, args) => {
+    const { project } = await requireProject(ctx, args.projectId);
+    if (project.category === "architectural")
+      throw appError("INVALID_INPUT", "architectural projects take a building specification");
+    const check = checkSpecification(args.spec);
+    if (!check.ok) throw appError("INVALID_INPUT", check.issues.join("; ").slice(0, 1500));
+    return enqueueBuild(ctx, { project, spec: check.spec, source: "manual" });
+  },
+});

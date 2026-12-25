@@ -101,11 +101,13 @@ export async function runDesignTurn(
       // A "clarification" without questions is not one. Models label complete drafts this way
       // now and then (deepseek-v4.1-flash: 4 of 6 runs). Treat it as a specification draft, so it
       // gets the same validation and the one bounded repair; the backend validates again.
-      if (!draft.part) return { kind: "unsupported", summary: draft.summary };
+      if (!draft.part && !draft.assembly?.length)
+        return { kind: "unsupported", summary: draft.summary };
       draft = { ...draft, kind: "specification" };
     }
     // Likewise, a draft that carries a part is a specification attempt whatever it is labelled.
-    if (draft.kind === "unsupported" && draft.part) draft = { ...draft, kind: "specification" };
+    if (draft.kind === "unsupported" && (draft.part || draft.assembly?.length))
+      draft = { ...draft, kind: "specification" };
     if (draft.kind === "unsupported") return { kind: "unsupported", summary: draft.summary };
     const check = draftToSpecification(draft, req.category);
     if (check.ok) return { kind: "specification", summary: draft.summary, spec: check.spec };

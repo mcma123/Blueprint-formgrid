@@ -1,8 +1,10 @@
-import { useQuery } from "convex/react";
+import { useState } from "react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { Download } from "lucide-react";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import { cn } from "../../lib/cn";
+import { errorText } from "../../lib/errors";
 
 const SOURCE_LABEL: Record<string, { label: string; tone: string }> = {
   measured: { label: "measured", tone: "text-ok" },
@@ -10,6 +12,7 @@ const SOURCE_LABEL: Record<string, { label: string; tone: string }> = {
   computed: { label: "computed", tone: "text-[var(--ws-accent)]" },
   estimate: { label: "estimate", tone: "text-warn" },
   not_sourced: { label: "not sourced", tone: "text-[var(--ws-muted)]" },
+  verified: { label: "verified", tone: "text-ok" },
 };
 
 function save(name: string, type: string, text: string) {
@@ -31,11 +34,25 @@ function save(name: string, type: string, text: string) {
 export function BomView({
   revisionId,
   projectName,
+  projectId,
 }: {
   revisionId: Id<"designRevisions"> | undefined;
   projectName: string;
+  projectId: Id<"projects">;
 }) {
   const data = useQuery(api.bom.forRevision, revisionId ? { revisionId } : "skip");
+  const convex = useConvex();
+  const addListing = useMutation(api.procurement.addListing);
+  const [form, setForm] = useState({
+    componentKey: "",
+    supplier: "",
+    sourceUrl: "",
+    price: "",
+    currency: "",
+    availability: "",
+    mpn: "",
+  });
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   if (!revisionId)
     return <p className="p-6 text-[13px] text-[var(--ws-muted)]">Nothing built yet.</p>;
   if (data === undefined)
@@ -64,8 +81,29 @@ export function BomView({
           {bom.revisionNumber}
         </h2>
         <button
-          onClick={() => save(`${base}.csv`, "text/csv", csv)}
+          onClick={() =>
+            void convex
+              .query(api.bom.document, { revisionId })
+              .then((md) => save(`${base}_notes.md`, "text/markdown", md))
+          }
           className="label-tech ml-auto flex items-center gap-1 border border-[var(--ws-border)] px-2 py-1 text-[9.5px] hover:border-[var(--ws-accent)]"
+        >
+          <Download size={11} aria-hidden /> Project notes
+        </button>
+        <button
+          onClick={() =>
+            void convex
+              .query(api.bom.graph, { revisionId })
+              .then((g) => save(`${base}_graph.cypher`, "text/plain", g.cypher))
+          }
+          className="label-tech flex items-center gap-1 border border-[var(--ws-border)] px-2 py-1 text-[9.5px] hover:border-[var(--ws-accent)]"
+          title="Optional knowledge graph (Neo4j Cypher)"
+        >
+          <Download size={11} aria-hidden /> Graph
+        </button>
+        <button
+          onClick={() => save(`${base}.csv`, "text/csv", csv)}
+          className="label-tech flex items-center gap-1 border border-[var(--ws-border)] px-2 py-1 text-[9.5px] hover:border-[var(--ws-accent)]"
         >
           <Download size={11} aria-hidden /> CSV
         </button>
@@ -111,6 +149,87 @@ export function BomView({
           <li key={n}>{n}</li>
         ))}
       </ul>
+      <form
+        className="mt-4 flex flex-wrap items-end gap-1.5 border-t border-[var(--ws-border)] pt-3"
+        aria-label="Add a verified supplier listing"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setMsg(null);
+          const price = form.price.trim() ? Number(form.price) : undefined;
+          addListing({
+            projectId,
+            componentKey: form.componentKey,
+            supplier: form.supplier,
+            sourceUrl: form.sourceUrl,
+            ...(price !== undefined ? { price } : {}),
+            ...(form.currency.trim() ? { currency: form.currency.trim().toUpperCase() } : {}),
+            ...(form.availability.trim() ? { availability: form.availability } : {}),
+            ...(form.mpn.trim() ? { mpn: form.mpn } : {}),
+          }).then(
+            () =>
+              setMsg({
+                ok: true,
+                text: "Listing saved with today's date; it shows in the BOM as verified.",
+              }),
+            (err: unknown) => setMsg({ ok: false, text: errorText(err).message }),
+          );
+        }}
+      >
+        <p className="label-tech w-full text-[9.5px] text-[var(--ws-muted)]">
+          Add a supplier listing you checked (source URL required; nothing is filled in
+          automatically)
+        </p>
+        <select
+          aria-label="Component"
+          required
+          value={form.componentKey}
+          onChange={(e) => setForm({ ...form, componentKey: e.target.value })}
+          className="border border-[var(--ws-border)] bg-[var(--ws-raised)] px-1 py-1 text-[11px]"
+        >
+          <option value="">Component…</option>
+          {bom.rows.map((r) => (
+            <option key={r.componentId} value={r.componentId}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+        {(["supplier", "sourceUrl", "mpn", "price", "currency", "availability"] as const).map(
+          (k) => (
+            <input
+              key={k}
+              aria-label={k}
+              placeholder={
+                {
+                  supplier: "Supplier",
+                  sourceUrl: "https://… (source)",
+                  mpn: "MPN",
+                  price: "Price",
+                  currency: "EUR",
+                  availability: "Availability",
+                }[k]
+              }
+              required={k === "supplier" || k === "sourceUrl"}
+              value={form[k]}
+              onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+              className={cn(
+                "border border-[var(--ws-border)] bg-[var(--ws-raised)] px-1.5 py-1 text-[11px]",
+                k === "sourceUrl" ? "w-56" : k === "currency" ? "w-14" : "w-28",
+              )}
+            />
+          ),
+        )}
+        <button
+          type="submit"
+          className="label-tech border border-[var(--ws-accent)] px-2 py-1 text-[9.5px]"
+        >
+          Save listing
+        </button>
+        {msg && (
+          <p className={cn("w-full text-[11.5px]", msg.ok ? "text-ok" : "text-err")} role="status">
+            {msg.text}
+          </p>
+        )}
+      </form>
     </div>
   );
 }

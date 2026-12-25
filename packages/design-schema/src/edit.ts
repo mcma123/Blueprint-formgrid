@@ -22,6 +22,7 @@ export const PARAMETER_GROUP: Readonly<Record<string, FeatureGroup>> = {
   height: "body",
   thickness: "body",
   diameter: "body",
+  cornerRadius: "body",
   wallThickness: "shell",
   holeDiameter: "holes",
   holeSpacingX: "holes",
@@ -128,6 +129,19 @@ export function diffSpecifications(
   parent: DesignSpecification,
   next: DesignSpecification,
 ): DiffResult {
+  const rounded = (sp: DesignSpecification) =>
+    sp.components.some((c) => c.parameters.cornerRadius !== undefined) ||
+    sp.parameters.cornerRadius !== undefined;
+  if (rounded(parent) || rounded(next))
+    return {
+      ok: false,
+      reason: "parts with rounded corners are rebuilt (point-picked fillet edges)",
+    };
+  if (parent.components.length > 1 || next.components.length > 1)
+    return {
+      ok: false,
+      reason: "assemblies are rebuilt from the specification (no in-place diff yet)",
+    };
   const a = resolveMechanicalComponents(parent);
   const b = resolveMechanicalComponents(next);
   if (!a.ok) return { ok: false, reason: "the parent revision's specification does not resolve" };
@@ -227,4 +241,44 @@ export function applyParameterEdits(
 function roundTo(n: number, digits: number): number {
   const f = 10 ** digits;
   return Math.round(n * f) / f;
+}
+
+/**
+ * Change impact (Phase 4, 4.7.1): which parts depend, directly or through others, on the parts
+ * that change. Edges come from the specification's relationships: "mountedOn"/"attachedTo"/
+ * "partOf" make the source depend on the target; "connectsTo"/"adjacentTo" work both ways.
+ */
+export function changeImpact(
+  spec: {
+    components: { id: string }[];
+    relationships: { type: string; source: string; target: string }[];
+  },
+  changed: string[],
+): { id: string; via: string[] }[] {
+  const dependents = new Map<string, string[]>();
+  const link = (from: string, to: string) =>
+    dependents.set(from, [...(dependents.get(from) ?? []), to]);
+  for (const r of spec.relationships) {
+    if (["mountedOn", "attachedTo", "partOf", "contains"].includes(r.type)) {
+      // "contains" is the other way round: the container's change affects its contents.
+      if (r.type === "contains") link(r.source, r.target);
+      else link(r.target, r.source);
+    } else {
+      link(r.source, r.target);
+      link(r.target, r.source);
+    }
+  }
+  const out: { id: string; via: string[] }[] = [];
+  const seen = new Set(changed);
+  const queue = changed.map((id) => ({ id, via: [id] }));
+  while (queue.length) {
+    const { id, via } = queue.shift()!;
+    for (const next of dependents.get(id) ?? []) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      out.push({ id: next, via: [...via, next] });
+      queue.push({ id: next, via: [...via, next] });
+    }
+  }
+  return out;
 }

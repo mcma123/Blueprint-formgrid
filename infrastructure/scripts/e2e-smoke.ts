@@ -98,8 +98,8 @@ check(JSON.stringify(size) === "[100,75,35]", "measured bounding box", size.join
 const kinds = rev.artifacts.map((a) => a.kind).sort();
 check(
   JSON.stringify(kinds) ===
-    '["drawing_dxf","drawing_pdf","drawing_svg","drawing_svg_blueprint","glb","native","step","stl"]',
-  "AC5 native .sc + GLB + STEP + STL + engine drawing (SVG, PDF, DXF) stored",
+    '["3mf","drawing_dxf","drawing_pdf","drawing_svg","drawing_svg_blueprint","glb","iges","native","obj","step","stl"]',
+  "AC5 native .sc + GLB + STEP + STL + IGES + OBJ + 3MF + engine drawing (SVG, PDF, DXF) stored",
   kinds.join(", "),
 );
 

@@ -138,6 +138,21 @@ export const componentSchema = z.object({
   materialId: idSchema.optional(),
   parameters: z.record(z.string(), parameterSchema).default({}),
   quantity: z.number().int().positive().default(1),
+  /**
+   * Where the part sits in an assembly (Phase 4), in the spec's units: its local origin is moved
+   * to `position` after an optional quarter-turn rotation about a principal axis.
+   */
+  placement: z
+    .object({
+      position: z.tuple([finite, finite, finite]).default([0, 0, 0]),
+      rotation: z
+        .object({
+          axis: z.enum(["X", "Y", "Z"]),
+          angleDeg: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+        })
+        .optional(),
+    })
+    .optional(),
 });
 
 export const relationshipSchema = z.object({

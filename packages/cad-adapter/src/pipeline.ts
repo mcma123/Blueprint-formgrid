@@ -99,7 +99,10 @@ export interface ModifyOptions extends BuildOptions {
   parentFeatures?: FeatureRef[];
 }
 
-async function describeFile(kind: ProducedFile["kind"], path: string): Promise<ProducedFile> {
+export async function describeFile(
+  kind: ProducedFile["kind"],
+  path: string,
+): Promise<ProducedFile> {
   const buf = await readFile(path);
   return {
     kind,
@@ -426,7 +429,7 @@ function measuredHoles(cyl: MeasuredCylinder[]): { x: number; y: number; diamete
   return [...seen.values()].sort((a, b) => a.x - b.x || a.y - b.y);
 }
 
-async function exportCheck(f: ProducedFile) {
+export async function exportCheck(f: ProducedFile) {
   const buf = await readFile(f.path);
   return {
     kind: f.kind,

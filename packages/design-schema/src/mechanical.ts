@@ -21,12 +21,19 @@ const mm = z
   .refine(Number.isFinite, "must be finite")
   .refine((n) => n > 0, "must be > 0");
 
-export const boxRecipeSchema = z.object({
-  type: z.literal("box"),
-  length: mm,
-  width: mm,
-  height: mm,
-});
+export const boxRecipeSchema = z
+  .object({
+    type: z.literal("box"),
+    length: mm,
+    width: mm,
+    height: mm,
+    /** Rounded vertical edges (Phase 4, engine fillet); must be less than half the shorter side. */
+    cornerRadius: mm.optional(),
+  })
+  .refine((r) => r.cornerRadius === undefined || 2 * r.cornerRadius < Math.min(r.length, r.width), {
+    message: "the corner radius must be less than half the shorter side",
+    path: ["cornerRadius"],
+  });
 
 export const mountingHolePatternSchema = z.object({
   /** Clearance diameter, e.g. 2.7 mm for M2.5. */
@@ -104,8 +111,15 @@ export const plateRecipeSchema = z
     width: mm,
     thickness: mm,
     mountingHoles: mountingHolePatternSchema.optional(),
+    cornerRadius: mm.optional(),
   })
   .superRefine((r, ctx) => {
+    if (r.cornerRadius !== undefined && 2 * r.cornerRadius >= Math.min(r.length, r.width))
+      ctx.addIssue({
+        code: "custom",
+        path: ["cornerRadius"],
+        message: "the corner radius must be less than half the shorter side",
+      });
     const h = r.mountingHoles;
     if (h && (h.spacingX + h.diameter >= r.length || h.spacingY + h.diameter >= r.width)) {
       ctx.addIssue({
@@ -142,7 +156,16 @@ export interface ResolvedComponent {
   id: string;
   name: string;
   recipe: MechanicalRecipe;
+  /** Assembly placement in mm (absent: at the origin). */
+  placement?: {
+    position: [number, number, number];
+    rotation?: { axis: "X" | "Y" | "Z"; angleDeg: 0 | 90 | 180 | 270 };
+  };
+  quantity: number;
 }
+
+/** Assemblies (Phase 4): at most this many parts per design. */
+export const MAX_ASSEMBLY_COMPONENTS = 12;
 
 export type ResolveResult =
   | { ok: true; components: ResolvedComponent[] }
@@ -207,7 +230,13 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
     let raw: Record<string, unknown>;
     switch (c.type as MechanicalComponentType) {
       case "box":
-        raw = { type: "box", length: L("length"), width: L("width"), height: L("height") };
+        raw = {
+          type: "box",
+          length: L("length"),
+          width: L("width"),
+          height: L("height"),
+          ...(get("cornerRadius") !== undefined ? { cornerRadius: L("cornerRadius") } : {}),
+        };
         break;
       case "cylinder":
         raw = { type: "cylinder", diameter: L("diameter"), height: L("height") };
@@ -218,6 +247,7 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
           length: L("length"),
           width: L("width"),
           thickness: L("thickness"),
+          ...(get("cornerRadius") !== undefined ? { cornerRadius: L("cornerRadius") } : {}),
           mountingHoles: groupOrNone(["holeDiameter", "holeSpacingX", "holeSpacingY"], () => ({
             diameter: L("holeDiameter"),
             spacingX: L("holeSpacingX"),
@@ -259,17 +289,47 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
       }
       return;
     }
-    components.push({ id: c.id, name: c.name ?? c.id, recipe: parsed.data });
+    components.push({
+      id: c.id,
+      name: c.name ?? c.id,
+      recipe: parsed.data,
+      quantity: c.quantity,
+      ...(c.placement
+        ? {
+            placement: {
+              position: c.placement.position.map((v) => lengthMm(v, spec.units)) as [
+                number,
+                number,
+                number,
+              ],
+              ...(c.placement.rotation ? { rotation: c.placement.rotation } : {}),
+            },
+          }
+        : {}),
+    });
   });
 
   if (spec.components.length === 0) {
     issues.push({ path: "components", message: "the specification has no component to build" });
   }
-  if (components.length > 1) {
+  if (spec.components.length > MAX_ASSEMBLY_COMPONENTS) {
     issues.push({
       path: "components",
-      message: "Phase 1 builds one part per design; multi-part assemblies arrive with Phase 4",
+      message: `at most ${MAX_ASSEMBLY_COMPONENTS} parts per assembly`,
     });
+  }
+  const names = new Set<string>();
+  for (const c of components) {
+    const key = c.name
+      .replace(/[^A-Za-z0-9 _-]/g, "")
+      .trim()
+      .toLowerCase();
+    if (names.has(key))
+      issues.push({
+        path: "components",
+        message: `two parts are named "${c.name}"; part names must differ`,
+      });
+    names.add(key);
   }
   return issues.length ? { ok: false, issues } : { ok: true, components };
 }

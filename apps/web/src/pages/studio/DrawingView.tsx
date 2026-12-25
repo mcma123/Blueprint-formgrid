@@ -43,6 +43,14 @@ export function DrawingView({
   if (!revision)
     return <p className="p-6 text-[13px] text-[var(--ws-muted)]">Nothing built yet.</p>;
   const files = revision.artifacts.filter((a) => a.kind.startsWith("drawing_"));
+  if (!files.length && revision.assembly) {
+    return (
+      <p className="p-6 text-[13px] text-[var(--ws-muted)]">
+        Assembly drawings are not generated yet. Each part's measured size is in the Assembly and
+        Parts modes, and its exact geometry in the STEP and IGES exports.
+      </p>
+    );
+  }
   if (!files.length) {
     return (
       <p className="p-6 text-[13px] text-[var(--ws-muted)]">

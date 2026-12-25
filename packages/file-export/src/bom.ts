@@ -10,7 +10,8 @@ export type Provenance =
   | "specified" // from the validated specification
   | "computed" // derived deterministically (e.g. mass = engine volume × library density)
   | "estimate" // a stated assumption, flagged
-  | "not_sourced"; // nobody has looked it up: shown empty, never invented
+  | "not_sourced" // nobody has looked it up: shown empty, never invented
+  | "verified"; // entered from a real listing: source URL, who and when are kept
 
 export interface BomValue<T> {
   value: T | null;
@@ -69,6 +70,21 @@ export interface BomRevision {
   measured: { bboxMin: number[]; bboxMax: number[]; volumeMm3: number };
   inspection?: { material?: string | undefined; massG?: number | undefined } | null | undefined;
   specification?: { spec: unknown } | null | undefined;
+  assembly?:
+    | {
+        parts: {
+          id: string;
+          name: string;
+          quantity: number;
+          bboxMin: number[];
+          bboxMax: number[];
+          volumeMm3: number;
+          material?: string | undefined;
+          massG?: number | undefined;
+        }[];
+      }
+    | null
+    | undefined;
   building?:
     | {
         elements: {
@@ -99,8 +115,46 @@ const LABEL: Record<string, string> = {
   IfcStair: "Stairs",
 };
 
-export function buildBom(rev: BomRevision): Bom {
-  if (rev.building) return buildingBom(rev);
+/** A supplier listing someone checked (4.5): never generated, always cited. */
+export interface VerifiedListing {
+  componentKey: string;
+  supplier: string;
+  sourceUrl: string;
+  manufacturer?: string | undefined;
+  mpn?: string | undefined;
+  price?: number | undefined;
+  currency?: string | undefined;
+  availability?: string | undefined;
+  verifiedAt: number;
+  verifiedBy: string;
+}
+
+export function buildBom(rev: BomRevision, listings: VerifiedListing[] = []): Bom {
+  const bom = rev.building ? buildingBom(rev) : rev.assembly ? assemblyBom(rev) : partsBom(rev);
+  for (const row of bom.rows) {
+    const l = listings
+      .filter((x) => x.componentKey === row.componentId)
+      .sort((a, b) => b.verifiedAt - a.verifiedAt)[0];
+    if (!l) continue;
+    const when = new Date(l.verifiedAt).toISOString().slice(0, 10);
+    const note = `entered by ${l.verifiedBy} from ${l.sourceUrl} on ${when}`;
+    const v = <T>(value: T | undefined): BomValue<T> =>
+      value === undefined || value === null || value === ""
+        ? { value: null, source: "not_sourced", note: "not given in the verified listing" }
+        : { value, source: "verified", note };
+    row.supplier = v(l.supplier);
+    row.supplierUrl = v(l.sourceUrl);
+    row.manufacturer = v(l.manufacturer);
+    row.manufacturerPartNumber = v(l.mpn);
+    row.price = v(l.price);
+    row.currency = v(l.currency);
+    row.availability = v(l.availability);
+    row.lastVerified = v(when);
+  }
+  return bom;
+}
+
+function partsBom(rev: BomRevision): Bom {
   const spec = (rev.specification?.spec ?? {}) as MechSpec;
   const size = rev.measured.bboxMax.map((v, i) => +(v - (rev.measured.bboxMin[i] ?? 0)).toFixed(3));
   const mass = rev.inspection?.massG;
@@ -140,6 +194,53 @@ export function buildBom(rev: BomRevision): Bom {
     rows,
     notes: [
       "Dimensions and volume measured by the CAD engine; mass computed from the engine's material density.",
+      "Manufacturer, part number, supplier, price and availability are not sourced: nothing is invented.",
+    ],
+  };
+}
+
+function assemblyBom(rev: BomRevision): Bom {
+  const spec = (rev.specification?.spec ?? {}) as MechSpec;
+  const rows: BomRow[] = rev.assembly!.parts.map((p) => {
+    const size = p.bboxMax.map((v, i) => +(v - (p.bboxMin[i] ?? 0)).toFixed(3));
+    const type = spec.components?.find((c) => c.id === p.id)?.type ?? "part";
+    return {
+      componentId: p.id,
+      name: p.name,
+      category: type,
+      description: `Engine-built ${type}, placed in the assembly`,
+      dimensions: {
+        value: `${size.join(" × ")} mm`,
+        source: "measured",
+        note: "placed bounding box",
+      },
+      material: p.material
+        ? { value: p.material, source: "specified" }
+        : { value: null, source: "not_sourced", note: "no material specified" },
+      quantity: { value: p.quantity, source: "specified" },
+      massG:
+        p.massG !== undefined
+          ? {
+              value: +(p.massG * p.quantity).toFixed(2),
+              source: "computed",
+              note: `${p.massG.toFixed(2)} g each × ${p.quantity}; engine volume × library density`,
+            }
+          : { value: null, source: "not_sourced", note: "no material, so no density" },
+      quantityUnit: "pcs",
+      extra: {
+        value: `${(p.volumeMm3 / 1000).toFixed(3)} cm³`,
+        source: "measured",
+        note: "solid volume each",
+      },
+      ...sourcing(),
+    };
+  });
+  return {
+    revisionNumber: rev.number,
+    kind: "parts",
+    rows,
+    notes: [
+      `Assembly of ${rows.length} parts; each part measured by the CAD engine where it is placed.`,
       "Manufacturer, part number, supplier, price and availability are not sourced: nothing is invented.",
     ],
   };
@@ -237,7 +338,7 @@ export function bomToCsv(bom: Bom): string {
       `material=${r.material.source}`,
       `quantity=${r.quantity.source}`,
       `mass=${r.massG.source}`,
-      "supplier_fields=not_sourced",
+      `supplier_fields=${r.supplier.source}`,
     ].join("; ");
     lines.push(
       [

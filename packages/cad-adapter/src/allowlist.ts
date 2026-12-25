@@ -17,6 +17,13 @@ const ALLOWED_EXACT = new Set([
   "material.assign",
   "material.list",
   "component.rename",
+  // Assemblies (Phase 4): each part in its own component, placed, checked for interference.
+  "component.create",
+  "component.activate.parent",
+  "component.list",
+  "occurrence.move",
+  "inspect.interference",
+  "assembly.mass_properties",
 ]);
 
 const DENIED_PATTERN =
@@ -32,6 +39,10 @@ export const EXPORT_FORMATS = {
   step: { extension: "step", mime: "model/step" },
   glb: { extension: "glb", mime: "model/gltf-binary" },
   stl: { extension: "stl", mime: "model/stl" },
+  // Phase 4 (4.9): written by the engine's export tool, each signature-checked before it is stored.
+  iges: { extension: "igs", mime: "model/iges" },
+  obj: { extension: "obj", mime: "model/obj" },
+  "3mf": { extension: "3mf", mime: "model/3mf" },
 } as const;
 export type CadExportFormat = keyof typeof EXPORT_FORMATS;
 

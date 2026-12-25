@@ -5,3 +5,4 @@
 export * from "./measurements.js";
 export * from "./design.js";
 export * from "./building.js";
+export * from "./assembly.js";

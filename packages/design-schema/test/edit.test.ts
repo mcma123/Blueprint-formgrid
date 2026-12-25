@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyParameterEdits,
+  changeImpact,
   componentMaterial,
   diffSpecifications,
   parseDesignSpecification,
@@ -128,5 +129,28 @@ describe("componentMaterial", () => {
     );
     expect(componentMaterial(withMat)).toEqual({ name: "Aluminum" });
     expect(componentMaterial(plate)).toBeUndefined();
+  });
+});
+
+describe("change impact (Phase 4)", () => {
+  it("follows mounting and connection relationships transitively", () => {
+    const spec = {
+      components: [
+        { id: "frame" },
+        { id: "roller" },
+        { id: "belt" },
+        { id: "motor" },
+        { id: "label" },
+      ],
+      relationships: [
+        { type: "mountedOn", source: "roller", target: "frame" },
+        { type: "connectsTo", source: "belt", target: "roller" },
+        { type: "mountedOn", source: "motor", target: "frame" },
+      ],
+    };
+    const r = changeImpact(spec, ["frame"]);
+    expect(r.map((x) => x.id).sort()).toEqual(["belt", "motor", "roller"]);
+    expect(r.find((x) => x.id === "belt")!.via).toEqual(["frame", "roller", "belt"]);
+    expect(changeImpact(spec, ["label"])).toEqual([]);
   });
 });

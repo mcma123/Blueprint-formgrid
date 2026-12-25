@@ -24,7 +24,7 @@
 | 1 | Functional proof of concept (mechanical MVP) | In progress | 2026-12-22 | | AI prompt path verified live with a real model (2026-12-25). Open: 1.5.9, 1.6.1, 1.7.1 and AC15 (Docker / S3) |
 | 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Exit gate complete. Open only: 2.7.11 (live explanation of a failing revision not yet exercised) |
 | 3 | Architectural BIM | In progress | 2026-12-25 | | Exit gate complete (prompt → IFC verified live). Open: 3.1.4 (Windmill, needs Docker), 3.4.5/3.7.2 (stairs, multi-storey: Phase 4) |
-| 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Multi-storey buildings + stairs and the BOM/quantities done and verified live. Open: assemblies (4.2), component library (4.3), procurement (4.5), documentation agent (4.6), optimisation (4.7), Neo4j (4.8), import/export (4.9) |
+| 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Exit gate complete. Open: joints (4.2.2), more solid features (4.2.5), execution adapter/Apify (4.5.2–3), OR-Tools (4.7.2), live Neo4j sync (4.8.4–5), imports (4.9.1–2) |
 | 5 | Collaboration & commercial readiness | Not started | | | |
 | 6 | Deployment & operations hardening | Not started | | | |
 | 7 | Train mode: learn from existing blueprints | Not started | | | Requested 2026-12-25; last phase |
@@ -548,16 +548,24 @@
   > One plan per storey (stair "UP" / dashed void), room schedule per storey, void taken out of the upper room's area.
 
 ### 4.2 Mechanical assemblies (§5.6)
-- [ ] 4.2.1 Components and sub-assemblies
+- [x] 4.2.1 Components and sub-assemblies
+  > 2–12 parts per design, each in its own SolidCraft component, placed (quarter turns + translation); real-engine tests and live smoke:assembly.
 - [ ] 4.2.2 Joints / mates (as supported by the engine)
-- [ ] 4.2.3 Assembly workspace mode
-- [ ] 4.2.4 Interference/collision check between components
+  > OPEN: the engine has joints (joint.create, rigid/revolute/…), but they need joint origins tied to geometry; parts are placed, not jointed (ADR-009).
+- [x] 4.2.3 Assembly workspace mode
+  > Assembly mode: parts measured where placed, interference result, change impact, "Isolate in 3D" (browser-checked).
+- [x] 4.2.4 Interference/collision check between components
+  > Engine inspect.interference: an overlap of exactly π×10²×5 mm³ is caught; such a revision is never made current.
 - [ ] 4.2.5 Advanced features where the engine supports them: revolve, loft, sweep, fillet, chamfer, booleans
-- [ ] 4.2.6 Conveyor-system example prompt verified
+  > PARTIAL: rounded vertical edges (solid.fillet, exact analytic volume, engine-tested). Revolve, loft, sweep, chamfer and booleans are not exposed yet.
+- [x] 4.2.6 Conveyor-system example prompt verified
+  > "Create a mechanical assembly for a small conveyor system" through the live model: 9–11 placed parts (belt, rails, rollers, legs), no overlaps, validated, 3 of 3 runs.
 
 ### 4.3 Component library (packages/component-library)
-- [ ] 4.3.1 Reusable parametric components (fasteners, brackets, boards)
-- [ ] 4.3.2 `components` and `relationships` tables populated per revision
+- [x] 4.3.1 Reusable parametric components (fasteners, brackets, boards)
+  > `@formgrid/component-library`: board, mounting plate, standoff, roller envelopes; each cites its source and is added as an assumption to check.
+- [x] 4.3.2 `components` and `relationships` tables populated per revision
+  > `components` and `relationships` rows per revision (parts, assembly parts, IFC elements + containment); copied on restore, deleted with the project.
 
 ### 4.4 Parts & Bill of Materials (§5.7)
 - [x] 4.4.1 BOM fields: ID, name, category, description, dimensions, material, quantity, mass, manufacturer, MPN, supplier, URL, price, currency, availability, last verified
@@ -572,37 +580,56 @@
   > Supplier, MPN, price, availability and date are always empty and "not sourced" in generated BOMs (tested).
 
 ### 4.5 Procurement agent & research (§11.6, §18)
-- [ ] 4.5.1 `suppliers` and `partListings` tables with source URL and verification timestamp
+- [x] 4.5.1 `suppliers` and `partListings` tables with source URL and verification timestamp
+  > `partListings` (supplier name, source URL, MPN, price, currency, availability, verifiedAt, verifiedBy); http(s) URL and ISO 4217 currency enforced.
 - [ ] 4.5.2 Generic execution adapter (local Docker / Windmill / Apify / compute)
+  > OPEN: jobs run on the ADR-004 local runner; a generic adapter for Windmill/Apify/remote compute is not built.
 - [ ] 4.5.3 Optional Apify actors for supplier and datasheet research
-- [ ] 4.5.4 Citations and timestamps kept
-- [ ] 4.5.5 Respect site terms and licensing; web content treated as untrusted
+  > OPEN (optional): no Apify actors; no automated supplier research.
+- [x] 4.5.4 Citations and timestamps kept
+  > Every verified BOM value carries the source URL, who entered it and the date; unsourced fields stay "not sourced".
+- [x] 4.5.5 Respect site terms and licensing; web content treated as untrusted
+  > No scraping is performed; listings are entered by a person from a source they checked; URLs are validated and shown, never fetched by the server.
 
 ### 4.6 Documentation agent (§11.7)
-- [ ] 4.6.1 Design notes and assumption summaries
-- [ ] 4.6.2 Assembly instructions marked as drafting help, not reviewed engineering
-- [ ] 4.6.3 Component schedules and project documentation export
+- [x] 4.6.1 Design notes and assumption summaries
+  > Project notes (Markdown) per revision: requirements vs assumptions, room schedule, validation summary (server-side `bom.document`).
+- [x] 4.6.2 Assembly instructions marked as drafting help, not reviewed engineering
+  > Assembly sequence in the notes, headed "drafting help — not reviewed engineering instructions".
+- [x] 4.6.3 Component schedules and project documentation export
+  > Component schedule in the notes; CSV/JSON BOM; download from Parts/Quantities.
 
 ### 4.7 Dependency analysis & optimisation
-- [ ] 4.7.1 Change-impact analysis between components
+- [x] 4.7.1 Change-impact analysis between components
+  > `changeImpact` over the spec relationships (transitive, with the path); shown per part in Assembly mode and as `bom.impact`.
 - [ ] 4.7.2 OR-Tools constraint optimisation for layouts/parameters
+  > OPEN: no OR-Tools optimisation yet (layouts are deterministic rules; parameters are user/agent chosen).
 
 ### 4.8 Optional Neo4j knowledge graph (§16)
-- [ ] 4.8.1 Feature-flagged and not required to run
-- [ ] 4.8.2 Node types (Project, Building, Storey, Room, Wall, Component, Assembly, Material, Constraint, Parameter, Supplier, Part, Requirement, Standard, Revision)
-- [ ] 4.8.3 Relationship types (CONTAINS, CONNECTS_TO, DEPENDS_ON, SUPPORTS, ADJACENT_TO, PART_OF, MADE_OF, SATISFIES, VIOLATES, REQUIRES, AFFECTS, SUPPLIED_BY)
+- [x] 4.8.1 Feature-flagged and not required to run
+  > Optional: generated on request only; nothing needs Neo4j; every live check runs without it.
+- [x] 4.8.2 Node types (Project, Building, Storey, Room, Wall, Component, Assembly, Material, Constraint, Parameter, Supplier, Part, Requirement, Standard, Revision)
+  > Node types modelled (`@formgrid/file-export` graph.ts, tested).
+- [x] 4.8.3 Relationship types (CONTAINS, CONNECTS_TO, DEPENDS_ON, SUPPORTS, ADJACENT_TO, PART_OF, MADE_OF, SATISFIES, VIOLATES, REQUIRES, AFFECTS, SUPPLIED_BY)
+  > Relationship types modelled; spec relations map to DEPENDS_ON/PART_OF/CONTAINS/CONNECTS_TO/ADJACENT_TO.
 - [ ] 4.8.4 Sync from CAD/BIM (which stay authoritative)
+  > PARTIAL: idempotent Cypher (MERGE on stable keys) per revision via `bom.graph` and the Graph download; not yet pushed to a running Neo4j (none installed).
 - [ ] 4.8.5 Queries: dependencies, spatial, impact, hierarchy, materials, alternatives, traceability
+  > PARTIAL: query templates for dependencies, impact, hierarchy, materials, traceability, spatial; not run against Neo4j yet.
 
 ### 4.9 Import/export expansion (§20)
 - [ ] 4.9.1 Import: STEP, IGES, STL, OBJ, IFC, DXF (each verified)
+  > OPEN: no import path yet (file uploads stay attachments).
 - [ ] 4.9.2 Export: IGES, OBJ, DXF, PDF, JSON spec (each verified)
+  > PARTIAL: IGES, OBJ and 3MF verified (engine-tested, signature checks, live smoke); DXF/PDF for drawings (Phase 2); JSON spec download. Not yet: separate assembly drawings.
 
 ### Phase 4 Exit Gate
-- [ ] Reference test: simple mechanical assembly
+- [x] Reference test: simple mechanical assembly
+  > Post on plate: each part at its placed box, volumes exact, aluminium mass exact (162 g plate), no interference; overlap case fails (real engine + live).
 - [x] Multi-storey building generated and validated
   > Two-storey house: built by IfcOpenShell, all areas within 1e-14 m², stair floor to floor; also from the prompt through the live model (smoke:agent).
-- [ ] BOM generated for an assembly, with no fabricated data and estimates flagged
+- [x] BOM generated for an assembly, with no fabricated data and estimates flagged
+  > Per-part rows with measured size, computed mass × quantity, supplier fields "not sourced" unless a cited listing exists (live + backend tests).
 - [x] Platform runs fully with Neo4j and Apify turned off
   > Neither is installed or referenced; every live check ran without them.
 
@@ -807,3 +834,4 @@
 | 2026-12-25 | Phase 3 | Ticked 41 items incl. 5 of 6 exit-gate items. Open: 3.1.4, 3.4.5, 3.7.2, 3.8.1, prompt-to-IFC exit item | Claude |
 | 2026-12-25 | Phases 1–3 | Model configured (OpenRouter deepseek-v4.1-flash-1214); live AI check 13/13. Ticked 1.11.2–4, 1.11.8, 1.14.1, AC2, AC3, 2.1.3, 3.8.1 and the Phase 3 prompt exit item | Claude |
 | 2026-12-25 | Phase 4 | Ticked 4.1.1–4.1.3, 4.4.1–4.4.5 and 2 of 4 exit-gate items. Added Phase 7 (Train mode). Fixed: a late agent failure could overwrite a finished reply | Claude |
+| 2026-12-25 | Phase 4 | Ticked 4.2.1, 4.2.3, 4.2.4, 4.2.6, 4.3.1–2, 4.5.1, 4.5.4–5, 4.6.1–3, 4.7.1, 4.8.1–3 and the last 2 exit-gate items. Fixed: grounded first part could not be moved | Claude |
