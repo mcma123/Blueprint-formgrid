@@ -89,7 +89,11 @@ check(
   "post measured where placed, no interference",
 );
 const fix = rev?.assembly?.joints?.find((x) => x.id === "fix");
-check(fix?.dof === 0 && fix.expectedDof === 0, "rigid joint made by the engine: the post has no freedom left", `dof ${fix?.dof}`);
+check(
+  fix?.dof === 0 && fix.expectedDof === 0,
+  "rigid joint made by the engine: the post has no freedom left",
+  `dof ${fix?.dof}`,
+);
 const bom = rev ? await c.query(api.bom.forRevision, { revisionId: rev._id }) : null;
 const postRow = bom?.bom.rows.find((r) => r.componentId === "post");
 check(

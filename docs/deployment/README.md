@@ -37,7 +37,18 @@ Verify against the running stack:
   over DevTools with a throwaway local account, checks the studio (viewer tools, drawings, history, validation,
   architecture mode) and saves screenshots to `.data/ui-snapshots/`. Local hosts only.
 
-## Containers (written, not yet run)
+## Containers and production (Phase 6)
 
-`infrastructure/compose/docker-compose.yml` plus `infrastructure/docker/*`. See
-`infrastructure/compose/README.md`. Verification on the VPS is Phase 6.
+- Images: `infrastructure/docker/*` (web, node-service for agent/api, cad-worker, bim-worker).
+- Local/staging stack: `infrastructure/compose/docker-compose.yml`; production: `infrastructure/dokploy/docker-compose.yml`.
+- `pnpm check:deploy`: static checks of both compose files, the Dockerfiles and `.dockerignore` (no Docker needed).
+- Deploying: [`vps.md`](vps.md). Backups: [`backup.md`](backup.md). Logs, health, measured resources and limits: [`operations.md`](operations.md).
+
+**What was verified without Docker (2026-12-25):** the images' build steps replayed on Linux (WSL
+Ubuntu 24.04): frozen pnpm install, SolidCraft 0.69.1 from its hash-checked wheel (native engine
+needs only glibc ≥ 2.35, libm, libgcc), `uv sync --frozen` for IfcOpenShell; 22 real-engine CAD
+tests, 21 Python and 10 BIM adapter tests passed. The whole stack then ran natively on Linux
+(Convex backend release 26984c6, storage, both workers, agent) and passed `smoke:deploy`
+(web checks skipped), `smoke:e2e`, `smoke:bim`, `smoke:collab`, `smoke:assembly`, a 40-job load
+test and a backup/restore drill. **Not verified:** building or running the images under Docker,
+the nginx web container, Traefik/HTTPS and DokPloy itself — those run on the VPS.

@@ -26,7 +26,7 @@
 | 3 | Architectural BIM | In progress | 2026-12-25 | | Exit gate complete (prompt → IFC verified live). Open: 3.1.4 (Windmill, needs Docker), 3.4.5/3.7.2 (stairs, multi-storey: Phase 4) |
 | 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Exit gate complete. Open: sweep (4.2.5), DXF import + studio import action (4.9.1); blocked: Apify (4.5.3), live Neo4j (4.8.4–5) |
 | 5 | Collaboration & commercial readiness | In progress | 2026-12-25 | | Exit gate complete. Open: community gallery/remix (5.2.4), billing (5.4.1) and pricing page (5.4.4) — no plans decided |
-| 6 | Deployment & operations hardening | Not started | | | |
+| 6 | Deployment & operations hardening | In progress | 2026-12-25 | | Prepared and verified natively on Linux (all smokes, 40-job load test, restore drill). Open: Docker builds and the VPS exit gate (no Docker here; deploy not yet authorised) |
 | 7 | Train mode: learn from existing blueprints | Not started | | | Requested 2026-12-25; last phase |
 | X | Cross-cutting (security, testing, docs) | Ongoing | | | |
 
@@ -701,34 +701,57 @@
 
 ### 6.1 Containers
 - [ ] 6.1.1 Dockerfile: web (frontend)
+  > OPEN: written and statically checked (pnpm check:deploy), not yet built with Docker (none on this machine). nginx config (headers, SPA fallback, immutable assets, /healthz) is checked by smoke:deploy on the VPS.
 - [ ] 6.1.2 Dockerfile: api
+  > OPEN: written and statically checked (pnpm check:deploy), not yet built with Docker (none on this machine). node-service image with APP=api; the service itself ran on Linux behind every smoke test.
 - [ ] 6.1.3 Dockerfile: agent (Mastra)
+  > OPEN: written and statically checked (pnpm check:deploy), not yet built with Docker (none on this machine). node-service image with APP=agent; binds via AGENT_BIND (fixed: it listened on 127.0.0.1 only, unreachable from Convex in a container).
 - [ ] 6.1.4 Dockerfile: cad-worker (SolidCraft, pinned)
+  > OPEN: written and statically checked (pnpm check:deploy), not yet built with Docker (none on this machine). Its steps were replayed on Linux: frozen install, SolidCraft 0.69.1 wheel by SHA-256, native engine (glibc ≥ 2.35, libm, libgcc only); 22 real-engine CAD tests passed.
 - [ ] 6.1.5 Dockerfile: bim-worker (IfcOpenShell, pinned)
+  > OPEN: written and statically checked (pnpm check:deploy), not yet built with Docker (none on this machine). Its steps were replayed on Linux: uv 0.8.5 `uv sync --frozen`; 21 Python and 10 adapter tests passed.
 - [ ] 6.1.6 Workers run as restricted non-root service accounts
+  > OPEN (runtime): every image drops to uid 10001; compose sets read-only root, cap_drop ALL, no-new-privileges (enforced by check:deploy). The engines were measured to write only to the job folder, so read-only works; not yet run in a container.
 
 ### 6.2 Orchestration
 - [ ] 6.2.1 Docker Compose for local dev
+  > OPEN: infrastructure/compose/docker-compose.yml (loopback ports, local-storage and graph profiles) checked statically; not run under Docker. Fixed: invalid YAML (`${…}` inside inline lists) that compose would have refused.
 - [ ] 6.2.2 Docker Compose for production
+  > OPEN: infrastructure/dokploy/docker-compose.yml written to DokPloy conventions and checked statically; deploy is the exit gate.
 - [ ] 6.2.3 Windmill service integration
-- [ ] 6.2.4 Convex connection (cloud or self-hosted) documented
+  > OPEN: not used — jobs run on the ADR-004 local runner; ADR-010 execution adapter can target remote compute; no Windmill.
+- [x] 6.2.4 Convex connection (cloud or self-hosted) documented
+  > docs/deployment/vps.md step 3 from the Convex self-hosting guide (image ghcr.io/convex/convex-backend pinned, admin key, CONVEX_SELF_HOSTED_URL/ADMIN_KEY, npx convex deploy, env settings); auth needs no extra keys (fresh deployment verified).
 - [ ] 6.2.5 Object storage connection
+  > PARTIAL: signed-URL storage verified end to end with the local store on Linux (download checksum, tampered link refused); SeaweedFS/S3 in compose and documented, not yet run.
 - [ ] 6.2.6 Optional Neo4j profile
+  > OPEN: `graph` profile with a pinned Neo4j image in both compose files; not run (no Docker, no Neo4j).
 
 ### 6.3 DokPloy & VPS
-- [ ] 6.3.1 DokPloy configuration in `infrastructure/dokploy/`
+- [x] 6.3.1 DokPloy configuration in `infrastructure/dokploy/`
+  > infrastructure/dokploy/docker-compose.yml + README, following the DokPloy docs (dokploy-network, websecure/letsencrypt labels, .env, named volumes, no container_name/ports). Deploy itself is the exit gate.
 - [ ] 6.3.2 HTTPS reverse proxy
-- [ ] 6.3.3 CPU/RAM/disk limits per container
-- [ ] 6.3.4 Conservative worker concurrency limits
+  > OPEN: Traefik HTTPS labels for exactly four hosts (checked statically); certificates and the HTTP→HTTPS redirect are checked by smoke:deploy on the VPS.
+- [x] 6.3.3 CPU/RAM/disk limits per container
+  > Limits per container from measurements (operations.md): convex 1 CPU/3 GB, cad 2/3 GB, bim 1/2 GB, agent 0.5/768 MB, seaweedfs 0.5/1 GB, web 0.25/128 MB; work on named volumes, tmpfs /tmp. Enforcement under Docker confirmed on the VPS.
+- [x] 6.3.4 Conservative worker concurrency limits
+  > Loops capped in code (CAD ≤ 4, BIM ≤ 2); production CAD 2 / BIM 1 from load tests: 2 CAD loops halve p95 (36.6 → 17.3 s) at ~1.8 cores; 40 simultaneous jobs all completed.
 - [ ] 6.3.5 Health checks and restart policies
-- [ ] 6.3.6 MCP servers never exposed to unauthenticated traffic
+  > PARTIAL: health checks for every service and restart unless-stopped; the worker heartbeat-file check verified on Linux (healthy/unhealthy); Docker HEALTHCHECK not yet run.
+- [x] 6.3.6 MCP servers never exposed to unauthenticated traffic
+  > SolidCraft MCP is a stdio child process of the CAD worker (no port); workers and agent are never routed or published (check:deploy); only web, Convex API/site and file downloads are routed.
 
 ### 6.4 Operations
-- [ ] 6.4.1 Logs and resource measurement
-- [ ] 6.4.2 Backup strategy for storage and data
-- [ ] 6.4.3 Deployment docs in `docs/deployment/`
-- [ ] 6.4.4 Example environment config (no secrets)
-- [ ] 6.4.5 Deployment smoke tests
+- [x] 6.4.1 Logs and resource measurement
+  > JSON logs from every service with rotation; measure-resources.ts sampled per-process CPU/memory during load tests (operations.md table); /app/ops for jobs, alerts, workers.
+- [x] 6.4.2 Backup strategy for storage and data
+  > backup.sh: Convex export with file storage + objects + SHA-256 manifest + retention; restore drill on Linux: 42 tables (1,184 documents) identical, 103 files tree-hash identical. DokPloy volume backups documented.
+- [x] 6.4.3 Deployment docs in `docs/deployment/`
+  > docs/deployment/{README,vps,backup,operations}.md and ADR-012.
+- [x] 6.4.4 Example environment config (no secrets)
+  > .env.example: production block (pinned images, hosts, instance secret, self-hosted CLI, concurrency, backups); no secrets; every compose variable documented (check:deploy). .dockerignore now excludes local key files.
+- [x] 6.4.5 Deployment smoke tests
+  > pnpm smoke:deploy (web, Convex, CAD + BIM jobs, signed download checksum, tampered link, agent reachability) passes on the Windows and Linux stacks; pnpm load:test for the exit gate.
 
 ### Phase 6 Exit Gate
 - [ ] Clean VPS deploy from docs alone succeeds
@@ -858,3 +881,4 @@
 | 2026-12-25 | Phase 4 | Ticked 4.2.1, 4.2.3, 4.2.4, 4.2.6, 4.3.1–2, 4.5.1, 4.5.4–5, 4.6.1–3, 4.7.1, 4.8.1–3 and the last 2 exit-gate items. Fixed: grounded first part could not be moved | Claude |
 | 2026-12-25 | Phase 4 | Ticked 4.2.2 (joints), 4.5.2 (execution adapter), 4.7.2 (OR-Tools), 4.9.2 (assembly drawings). 4.2.5 (chamfer, boolean, revolve, loft) and 4.9.1 (STEP/IGES/STL/OBJ/IFC import) partial. 4.5.3 and 4.8.4–5 blocked (no Apify account, no Neo4j server) | Claude |
 | 2026-12-25 | Phase 5 | Ticked 5.1.1–3, 5.2.1–3, 5.3.1–3, 5.4.2–3, 5.5.1–3 and all 4 exit-gate items. Open: 5.2.4 gallery/remix, 5.4.1 billing, 5.4.4 pricing (no plans) | Claude |
+| 2026-12-25 | Phase 6 | Ticked 6.2.4, 6.3.1, 6.3.3, 6.3.4, 6.3.6, 6.4.1–6.4.5. Container items open (no Docker); exit gate open (VPS). Fixed: agent/API bound to 127.0.0.1 only, invalid compose YAML, CAD read-only cache path, key file not in .dockerignore | Claude |

@@ -18,6 +18,10 @@ const origins = (process.env.WEB_ORIGINS ?? "http://localhost:5173")
   .split(",")
   .map((s) => s.trim());
 const root = storageRootFromEnv(process.env);
-createStorageServer({ root, secret, allowedOrigins: origins }).listen(port, "127.0.0.1", () => {
-  logger.info("dev storage listening", { url: `http://127.0.0.1:${port}`, root });
-});
+createStorageServer({ root, secret, allowedOrigins: origins }).listen(
+  port,
+  process.env.API_BIND ?? "127.0.0.1",
+  () => {
+    logger.info("dev storage listening", { url: `http://127.0.0.1:${port}`, root });
+  },
+);

@@ -1,15 +1,12 @@
 # infrastructure/compose
 
-`docker-compose.yml` runs Convex (self-hosted), SeaweedFS (S3), the agent, the CAD worker and
-the web app on one host.
+`docker-compose.yml` runs Convex (self-hosted), SeaweedFS (S3), the agent, both workers and the
+web app on one machine, every port on 127.0.0.1. Profiles: `local-storage` (the dev object store
+`api` instead of S3) and `graph` (Neo4j). Production is `infrastructure/dokploy/docker-compose.yml`.
 
-**Status: written, not yet run.** The Phase 1 development machine has no Docker, so this file
-has not been started end to end. Phase 6 verifies it on the VPS. The same services run today
-without Docker (see `docs/deployment/README.md`, "Local stack").
+**Status:** statically checked (`pnpm check:deploy`); not yet run under Docker. The same services
+were run natively on Linux and passed every smoke test (`docs/deployment/README.md`).
 
 Before first start: copy `seaweedfs-s3.json.example` to `seaweedfs-s3.json` with real keys
-(git-ignored), and fill `.env` from `.env.example`. After Convex is up, set the deployment
-variables (`WORKER_SECRET`, `AGENT_URL=http://agent:3400`, `AGENT_SECRET`, `STORAGE_BACKEND=s3`,
-`S3_*`) with `npx convex env set`. Put the reverse proxy (DokPloy/Traefik) in front of `web`,
-`convex` (3210/3211) and `seaweedfs` (8333, for signed-URL downloads only). The agent and the
-worker are never exposed (§21).
+(git-ignored), fill `.env` from `.env.example`, then set the Convex deployment variables with
+`npx convex env set` (`docs/deployment/vps.md`, step 3).

@@ -11,3 +11,9 @@
 .env.*
 !.env.example
 **/.venv
+# Never copy local secrets into an image (e.g. a key pasted into a text file).
+*env*.txt
+**/*.pem
+**/*.key
+**/seaweedfs-s3.json
+.claude

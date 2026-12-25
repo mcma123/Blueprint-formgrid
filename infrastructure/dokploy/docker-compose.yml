@@ -1,0 +1,150 @@
+# FORMGRID production stack for DokPloy on the Hostinger VPS (4 vCPU / 16 GB), §22.
+# DokPloy conventions (docs.dokploy.com, docker-compose/example, /domains, /utilities, read 2026-12-25):
+# Traefik routes over the external `dokploy-network`, HTTPS labels use entrypoint `websecure` and
+# certResolver `letsencrypt`; settings come from the `.env` DokPloy writes next to this file;
+# persistent data in named volumes (the kind DokPloy Volume Backups can back up); no
+# container_name; `expose`, never host ports.
+# NOT YET DEPLOYED: written and statically checked; see docs/deployment/vps.md for the steps.
+name: formgrid
+
+x-service: &service
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+  security_opt: ["no-new-privileges:true"]
+
+x-worker: &worker
+  <<: *service
+  env_file: [.env]
+  read_only: true
+  cap_drop: [ALL]
+  networks: [internal]
+
+services:
+  convex:
+    <<: *service
+    # Pin explicitly: the release verified with this code base is precompiled-2026-12-21-26984c6
+    # (convex npm 1.52.0). Image: ghcr.io/convex/convex-backend:<rev> (self-hosting guide). No default,
+    # so a deploy never silently floats to `latest`.
+    image: ${CONVEX_BACKEND_IMAGE:?set CONVEX_BACKEND_IMAGE to a pinned ghcr.io/get-convex/convex-backend tag}
+    volumes: [convex-data:/convex/data]
+    environment:
+      - INSTANCE_NAME=formgrid
+      - INSTANCE_SECRET=${CONVEX_INSTANCE_SECRET:?set CONVEX_INSTANCE_SECRET}
+      - CONVEX_CLOUD_ORIGIN=https://${CONVEX_API_HOST:?set CONVEX_API_HOST}
+      - CONVEX_SITE_ORIGIN=https://${CONVEX_SITE_HOST:?set CONVEX_SITE_HOST}
+    expose: ["3210", "3211"]
+    networks: [internal, dokploy-network]
+    healthcheck: { test: ["CMD", "curl", "-fsS", "http://localhost:3210/version"], interval: 15s, timeout: 5s, retries: 5, start_period: 30s }
+    deploy: { resources: { limits: { cpus: "1.0", memory: 3g } } }
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.formgrid-convex.rule=Host(`${CONVEX_API_HOST}`)
+      - traefik.http.routers.formgrid-convex.entrypoints=websecure
+      - traefik.http.routers.formgrid-convex.tls.certResolver=letsencrypt
+      - traefik.http.routers.formgrid-convex.service=formgrid-convex
+      - traefik.http.services.formgrid-convex.loadbalancer.server.port=3210
+      - traefik.http.routers.formgrid-convex-site.rule=Host(`${CONVEX_SITE_HOST}`)
+      - traefik.http.routers.formgrid-convex-site.entrypoints=websecure
+      - traefik.http.routers.formgrid-convex-site.tls.certResolver=letsencrypt
+      - traefik.http.routers.formgrid-convex-site.service=formgrid-convex-site
+      - traefik.http.services.formgrid-convex-site.loadbalancer.server.port=3211
+
+  seaweedfs:
+    <<: *service
+    # S3-compatible object store. Browsers reach objects only through short-lived signed URLs.
+    image: ${SEAWEEDFS_IMAGE:?set SEAWEEDFS_IMAGE to a pinned chrislusf/seaweedfs tag}
+    command: server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
+    volumes: [seaweed-data:/data, ../files/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro]
+    expose: ["8333"]
+    networks: [internal, dokploy-network]
+    deploy: { resources: { limits: { cpus: "0.5", memory: 1g } } }
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.formgrid-files.rule=Host(`${FILES_HOST:?set FILES_HOST}`)
+      - traefik.http.routers.formgrid-files.entrypoints=websecure
+      - traefik.http.routers.formgrid-files.tls.certResolver=letsencrypt
+      - traefik.http.services.formgrid-files.loadbalancer.server.port=8333
+
+  agent:
+    <<: *worker
+    build: { context: ../.., dockerfile: infrastructure/docker/node-service.Dockerfile, args: { APP: agent } }
+    environment:
+      - "AGENT_PORT=3400"
+      - "MASTRA_TELEMETRY_DISABLED=1"
+      - "AGENT_BIND=0.0.0.0"
+    expose: ["3400"]
+    tmpfs: ["/tmp:size=64m"]
+    # Internal only: Convex calls it with a bearer secret; never routed by Traefik.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3400/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy: { resources: { limits: { cpus: "0.5", memory: 768m } } }
+
+  cad-worker:
+    <<: *worker
+    build: { context: ../.., dockerfile: infrastructure/docker/cad-worker.Dockerfile }
+    # Two loops measured best on 4 vCPU (docs/deployment/operations.md): p95 end-to-end 36.6 → 17.3 s
+    # for 12 parts; two engines peak at ~350 MB and ~1.8 cores. Never more than 2 on this VPS.
+    environment:
+      - "CAD_CONCURRENCY=${CAD_CONCURRENCY:-2}"
+      - "CONVEX_URL=http://convex:3210"
+    volumes: [cad-work:/work]
+    tmpfs: ["/tmp:size=1g"]
+    deploy: { resources: { limits: { cpus: "2.0", memory: 3g } } }
+
+  bim-worker:
+    <<: *worker
+    build: { context: ../.., dockerfile: infrastructure/docker/bim-worker.Dockerfile }
+    environment:
+      - "BIM_CONCURRENCY=${BIM_CONCURRENCY:-1}"
+      - "CONVEX_URL=http://convex:3210"
+    volumes: [bim-work:/work]
+    tmpfs: ["/tmp:size=512m"]
+    deploy: { resources: { limits: { cpus: "1.0", memory: 2g } } }
+
+  web:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/web.Dockerfile
+      args: { VITE_CONVEX_URL: "https://${CONVEX_API_HOST}" }
+    read_only: true
+    tmpfs: ["/tmp:size=32m"]
+    expose: ["8080"]
+    networks: [dokploy-network]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 30s, timeout: 5s, retries: 3 }
+    deploy: { resources: { limits: { cpus: "0.25", memory: 128m } } }
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.formgrid-web.rule=Host(`${APP_HOST:?set APP_HOST}`)
+      - traefik.http.routers.formgrid-web.entrypoints=websecure
+      - traefik.http.routers.formgrid-web.tls.certResolver=letsencrypt
+      - traefik.http.services.formgrid-web.loadbalancer.server.port=8080
+
+  neo4j:
+    # Optional knowledge graph (§16): `docker compose --profile graph up`. Never required.
+    <<: *service
+    profiles: [graph]
+    image: ${NEO4J_IMAGE:?set NEO4J_IMAGE to a pinned neo4j community tag when using the graph profile}
+    environment:
+      - "NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD when using the graph profile}"
+    volumes: [neo4j-data:/data]
+    expose: ["7687"]
+    networks: [internal]
+    deploy: { resources: { limits: { cpus: "1.0", memory: 2g } } }
+
+networks:
+  internal: {}
+  dokploy-network: { external: true }
+
+volumes:
+  convex-data:
+  seaweed-data:
+  cad-work:
+  bim-work:
+  neo4j-data:

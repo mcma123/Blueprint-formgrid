@@ -1,94 +1,123 @@
-# FORMGRID stack for one host (dev or the 4 vCPU / 16 GB VPS). UNVERIFIED: written in Phase 1
-# on a machine without Docker; Phase 6 verifies it (see "phases checker.md").
-# Usage (repo root): docker compose -f infrastructure/compose/docker-compose.yml --env-file .env up -d --build
-name: formgrid
+# FORMGRID stack on one machine (local development / staging), no reverse proxy: every port is
+# bound to 127.0.0.1. Production for DokPloy is infrastructure/dokploy/docker-compose.yml.
+# NOT YET RUN UNDER DOCKER (no Docker on the build machine); the same processes run natively and
+# the images' build steps were replayed on Linux (docs/deployment/README.md).
+# Usage (repo root):
+#   docker compose -f infrastructure/compose/docker-compose.yml --env-file .env up -d --build
+#   add `--profile local-storage` to use the dev object store instead of SeaweedFS,
+#   add `--profile graph` for the optional Neo4j.
+name: formgrid-local
 
-x-node: &node
+x-service: &service
   restart: unless-stopped
-  env_file: ../../.env
   logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+  security_opt: ["no-new-privileges:true"]
+
+x-worker: &worker
+  <<: *service
+  env_file: [../../.env]
+  read_only: true
+  cap_drop: [ALL]
 
 services:
   convex:
-    # Self-hosted Convex backend (FSL licence, see docs/design-decisions/licences.md).
-    image: ghcr.io/get-convex/convex-backend:latest
-    restart: unless-stopped
+    <<: *service
+    image: ${CONVEX_BACKEND_IMAGE:?set CONVEX_BACKEND_IMAGE to a pinned ghcr.io/get-convex/convex-backend tag}
     volumes: [convex-data:/convex/data]
     environment:
       - INSTANCE_NAME=formgrid
       - INSTANCE_SECRET=${CONVEX_INSTANCE_SECRET:?set CONVEX_INSTANCE_SECRET}
-      - CONVEX_CLOUD_ORIGIN=${CONVEX_URL:?set CONVEX_URL}
-      - CONVEX_SITE_ORIGIN=${CONVEX_SITE_URL:?set CONVEX_SITE_URL}
+      - CONVEX_CLOUD_ORIGIN=http://127.0.0.1:3210
+      - CONVEX_SITE_ORIGIN=http://127.0.0.1:3211
     ports: ["127.0.0.1:3210:3210", "127.0.0.1:3211:3211"]
-    healthcheck:
-      { test: ["CMD", "curl", "-fsS", "http://localhost:3210/version"], interval: 15s, retries: 5 }
-    deploy: { resources: { limits: { cpus: "1.0", memory: 2g } } }
+    healthcheck: { test: ["CMD", "curl", "-fsS", "http://localhost:3210/version"], interval: 15s, retries: 5 }
+    deploy: { resources: { limits: { cpus: "1.0", memory: 3g } } }
 
   seaweedfs:
-    # S3-compatible object store (Apache-2.0). Only the worker and Convex talk to it; browsers
-    # reach objects through short-lived signed URLs via the reverse proxy.
-    image: chrislusf/seaweedfs:latest
+    <<: *service
+    image: ${SEAWEEDFS_IMAGE:?set SEAWEEDFS_IMAGE to a pinned chrislusf/seaweedfs tag}
     command: server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
-    restart: unless-stopped
     volumes: [seaweed-data:/data, ./seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro]
     ports: ["127.0.0.1:8333:8333"]
     deploy: { resources: { limits: { cpus: "0.5", memory: 1g } } }
 
-  agent:
-    <<: *node
-    build:
-      {
-        context: ../..,
-        dockerfile: infrastructure/docker/node-service.Dockerfile,
-        args: { APP: agent },
-      }
-    environment: [AGENT_PORT=3400, MASTRA_TELEMETRY_DISABLED=1]
-    expose: ["3400"]
+  api:
+    # Dev object store (STORAGE_BACKEND=local); production uses SeaweedFS/S3.
+    <<: *worker
+    profiles: [local-storage]
+    build: { context: ../.., dockerfile: infrastructure/docker/node-service.Dockerfile, args: { APP: api } }
+    environment:
+      - "API_PORT=3300"
+      - "API_BIND=0.0.0.0"
+      - "LOCAL_STORAGE_DIR=/data"
+    volumes: [api-data:/data]
+    tmpfs: ["/tmp:size=64m"]
+    ports: ["127.0.0.1:3300:3300"]
     healthcheck:
-      {
-        test:
-          [
-            "CMD",
-            "node",
-            "-e",
-            "fetch('http://127.0.0.1:3400/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
-          ],
-        interval: 30s,
-      }
-    deploy: { resources: { limits: { cpus: "0.5", memory: 512m } } }
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3300/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+    deploy: { resources: { limits: { cpus: "0.25", memory: 256m } } }
+
+  agent:
+    <<: *worker
+    build: { context: ../.., dockerfile: infrastructure/docker/node-service.Dockerfile, args: { APP: agent } }
+    environment:
+      - "AGENT_PORT=3400"
+      - "AGENT_BIND=0.0.0.0"
+      - "MASTRA_TELEMETRY_DISABLED=1"
+    expose: ["3400"]
+    tmpfs: ["/tmp:size=64m"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3400/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+    deploy: { resources: { limits: { cpus: "0.5", memory: 768m } } }
 
   cad-worker:
-    <<: *node
+    <<: *worker
     build: { context: ../.., dockerfile: infrastructure/docker/cad-worker.Dockerfile }
-    environment: [CAD_CONCURRENCY=2, SOLIDCRAFT_GPU=cpu, CAD_CALL_TIMEOUT_MS=60000]
+    environment:
+      - "CAD_CONCURRENCY=${CAD_CONCURRENCY:-1}"
+      - "CONVEX_URL=http://convex:3210"
     volumes: [cad-work:/work]
-    # Conservative limits for the 4 vCPU / 16 GB VPS (§22). No ports: the worker only dials out.
+    tmpfs: ["/tmp:size=1g"]
     deploy: { resources: { limits: { cpus: "2.0", memory: 4g } } }
-    read_only: true
-    tmpfs: ["/tmp:size=512m"]
 
   bim-worker:
-    <<: *node
+    <<: *worker
     build: { context: ../.., dockerfile: infrastructure/docker/bim-worker.Dockerfile }
-    environment: [BIM_CONCURRENCY=1, BIM_TIMEOUT_MS=180000]
+    environment:
+      - "BIM_CONCURRENCY=${BIM_CONCURRENCY:-1}"
+      - "CONVEX_URL=http://convex:3210"
     volumes: [bim-work:/work]
-    # IfcOpenShell builds are CPU-bound and short: one loop, 1 vCPU, 2 GB (§22). Dials out only.
+    tmpfs: ["/tmp:size=512m"]
     deploy: { resources: { limits: { cpus: "1.0", memory: 2g } } }
-    read_only: true
-    tmpfs: ["/tmp:size=256m"]
 
   web:
+    <<: *service
     build:
       context: ../..
       dockerfile: infrastructure/docker/web.Dockerfile
-      args: { VITE_CONVEX_URL: "${VITE_CONVEX_URL:?set VITE_CONVEX_URL}" }
-    restart: unless-stopped
+      args: { VITE_CONVEX_URL: "http://127.0.0.1:3210" }
+    read_only: true
+    tmpfs: ["/tmp:size=32m"]
     ports: ["127.0.0.1:8080:8080"]
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 30s }
     deploy: { resources: { limits: { cpus: "0.25", memory: 128m } } }
 
+  neo4j:
+    <<: *service
+    profiles: [graph]
+    image: ${NEO4J_IMAGE:?set NEO4J_IMAGE to a pinned neo4j community tag when using the graph profile}
+    environment:
+      - "NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD when using the graph profile}"
+    volumes: [neo4j-data:/data]
+    ports: ["127.0.0.1:7474:7474", "127.0.0.1:7687:7687"]
+    deploy: { resources: { limits: { cpus: "1.0", memory: 2g } } }
+
 volumes:
   convex-data:
   seaweed-data:
+  api-data:
   cad-work:
   bim-work:
+  neo4j-data:

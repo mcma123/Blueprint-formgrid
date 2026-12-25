@@ -28,9 +28,9 @@ createAgentServer({
   model,
   logger,
   notConfiguredReason: `No language model is configured: ${model} needs ${ready.envVar ?? "a provider key"} on the agent service. The manual parameter and building forms still work.`,
-}).listen(port, "127.0.0.1", () => {
+}).listen(port, process.env.AGENT_BIND ?? "127.0.0.1", () => {
   logger.info("listening", {
-    url: `http://127.0.0.1:${port}`,
+    url: `http://${process.env.AGENT_BIND ?? "127.0.0.1"}:${port}`,
     model,
     modelReady: ready.ok,
     ...(ready.ok ? {} : { missing: ready.envVar }),

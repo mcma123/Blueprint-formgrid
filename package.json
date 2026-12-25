@@ -22,7 +22,10 @@
     "smoke:bim": "tsx infrastructure/scripts/e2e-bim.ts",
     "smoke:agent": "tsx infrastructure/scripts/e2e-agent.ts",
     "smoke:assembly": "tsx infrastructure/scripts/e2e-assembly.ts",
-    "smoke:collab": "tsx infrastructure/scripts/e2e-collab.ts"
+    "smoke:collab": "tsx infrastructure/scripts/e2e-collab.ts",
+    "check:deploy": "tsx infrastructure/scripts/check-deploy-config.ts",
+    "smoke:deploy": "tsx infrastructure/scripts/deploy-smoke.ts",
+    "load:test": "tsx infrastructure/scripts/load-test.ts"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",
@@ -38,7 +41,8 @@
     "turbo": "2.11.17",
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
   },
   "dependencies": {
     "@convex-dev/auth": "2.1.0",

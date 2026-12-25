@@ -113,6 +113,9 @@ export class CadWorker {
 
   /** Monitoring (5.5.2): at most every 30 s; a failed beat is logged, never fatal. */
   private async heartbeat(): Promise<void> {
+    // Container health (6.3.5): the loop is alive while this file keeps being touched.
+    const healthFile = process.env.WORKER_HEALTH_FILE;
+    if (healthFile) await writeFile(healthFile, String(Date.now())).catch(() => undefined);
     if (Date.now() - this.lastBeat < 30_000) return;
     this.lastBeat = Date.now();
     await this.client
@@ -166,6 +169,8 @@ export class CadWorker {
   }
 
   private async progress(jobId: Id<"designJobs">, stage: BuildStage | "uploading"): Promise<void> {
+    if (process.env.WORKER_HEALTH_FILE)
+      await writeFile(process.env.WORKER_HEALTH_FILE, String(Date.now())).catch(() => undefined);
     const r = await this.client.mutation(api.worker.reportProgress, {
       secret: this.cfg.workerSecret,
       workerId: this.cfg.workerId,
