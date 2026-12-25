@@ -105,6 +105,28 @@ describe("runDesignTurn", () => {
     expect(r).toMatchObject({ kind: "error", code: "SPEC_REPAIR_FAILED" });
   });
 
+  it("builds a complete draft that was mislabelled as a clarification without questions", async () => {
+    const r = await runDesignTurn(request, async () => ({
+      ...piDraft,
+      kind: "clarification",
+      questions: [],
+    }));
+    expect(r.kind).toBe("specification");
+  });
+
+  it("repairs a mislabelled, invalid draft once like any specification", async () => {
+    const bad = {
+      ...piDraft,
+      kind: "clarification" as const,
+      questions: [],
+      part: { ...piDraft.part!, holeSpacingX: 300 },
+    };
+    let calls = 0;
+    const r = await runDesignTurn(request, async () => (calls++ === 0 ? bad : piDraft));
+    expect(calls).toBe(2);
+    expect(r.kind).toBe("specification");
+  });
+
   it("passes clarifications through", async () => {
     const r = await runDesignTurn(request, async () => ({
       ...piDraft,

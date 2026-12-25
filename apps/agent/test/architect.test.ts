@@ -66,6 +66,15 @@ describe("runArchitectTurn", () => {
     expect(r.summary).toContain("Layout: public rooms to the south");
   });
 
+  it("lays out a programme mislabelled as a clarification without questions", async () => {
+    const r = await runArchitectTurn(req, async () => ({
+      ...house,
+      kind: "clarification",
+      questions: [],
+    }));
+    expect(r.kind).toBe("specification");
+  });
+
   it("uses the requested alternative", async () => {
     const r = await runArchitectTurn(req, async () => ({ ...house, alternative: 1 }));
     expect(r.kind === "specification" && r.summary).toContain("bedrooms to the south");

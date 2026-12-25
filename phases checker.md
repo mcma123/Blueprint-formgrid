@@ -21,9 +21,9 @@
 | Phase | Title | Status | Started | Closed | Notes |
 |---|---|---|---|---|---|
 | 0 | Discovery, research & foundations | In progress | 2026-12-22 | | All 60 tasks done; 2 exit-gate items wait on commit + CI run |
-| 1 | Functional proof of concept (mechanical MVP) | In progress | 2026-12-22 | | Engine pipeline proven live (smoke 15/15). Open: LLM key (AC2/AC3), browser check (AC6), Docker (AC15) |
-| 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Exit gate complete (live smoke + browser check 2026-12-25). Open only: 2.1.3, 2.7.11 (need an LLM provider key) |
-| 3 | Architectural BIM | In progress | 2026-12-25 | | IFC pipeline, drawings, validation, studio and agent path verified live. Open: 3.1.4 (Windmill, needs Docker), 3.4.5/3.7.2 (stairs, multi-storey: Phase 4), 3.8.1 and the prompt exit item (LLM key) |
+| 1 | Functional proof of concept (mechanical MVP) | In progress | 2026-12-22 | | AI prompt path verified live with a real model (2026-12-25). Open: 1.5.9, 1.6.1, 1.7.1 and AC15 (Docker / S3) |
+| 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Exit gate complete. Open only: 2.7.11 (live explanation of a failing revision not yet exercised) |
+| 3 | Architectural BIM | In progress | 2026-12-25 | | Exit gate complete (prompt → IFC verified live). Open: 3.1.4 (Windmill, needs Docker), 3.4.5/3.7.2 (stairs, multi-storey: Phase 4) |
 | 4 | Advanced engineering workflows | Not started | | | |
 | 5 | Collaboration & commercial readiness | Not started | | | |
 | 6 | Deployment & operations hardening | Not started | | | |
@@ -252,17 +252,17 @@
 
 ### 1.11 AI orchestration, MVP (§11, §12)
 - [x] 1.11.1 `apps/agent` Mastra service with model-agnostic provider config
-- [ ] 1.11.2 Orchestrator agent: intent, category, routing, context
-- [ ] 1.11.3 Requirements agent: extract requirements, find missing or contradictory info, ask clarifying questions
-- [ ] 1.11.4 Structured output producing a schema-valid design spec
-  > 1.11.2–1.11.4: implemented (Mastra structured output → draft → validated spec, one bounded repair, clarifications) and tested with scripted drafts only. BLOCKED on a model key: set `ANTHROPIC_API_KEY` (or another provider + `AGENT_MODEL`) on the agent service, then verify with a real prompt.
+- [x] 1.11.2 Orchestrator agent: intent, category, routing, context
+- [x] 1.11.3 Requirements agent: extract requirements, find missing or contradictory info, ask clarifying questions
+- [x] 1.11.4 Structured output producing a schema-valid design spec
+  > Verified with a real model (live model check `pnpm smoke:agent`, 13/13, OpenRouter deepseek-v4.1-flash-1214, 2026-12-25): prompts become schema-valid specs; a contradictory request gets clarifying questions and nothing is built. Model findings handled in code: "clarification" without questions and "unsupported" with a draft are validated as specifications (bounded repair applies).
 - [x] 1.11.5 Mechanical design agent: plan operations using only discovered commands
   > By design (ADR-002) the plan comes from the deterministic translator, never from the LLM; every command is checked against the discovered schema.
 - [x] 1.11.6 `packages/agent-tools`: typed tools that call the CAD job API (no direct MCP exposure)
   > Achieved without tool calls: typed agent ↔ backend protocol (`design-schema/agent-protocol.ts`); the backend queues the job. `agent-tools` is empty until the agent needs tools.
 - [x] 1.11.7 Persistent project context loaded per request
-- [ ] 1.11.8 Workflow steps 1–11, 16–18 wired end to end
-  > Wired and exercised up to the model call (honest MODEL_NOT_CONFIGURED). Needs the model key above.
+- [x] 1.11.8 Workflow steps 1–11, 16–18 wired end to end
+  > Prompt → agent → backend gate → job → engine → revision → reply, live (live model check `pnpm smoke:agent`, 13/13, OpenRouter deepseek-v4.1-flash-1214, 2026-12-25).
 - [x] 1.11.9 Prompt-injection guards: uploaded or external content treated as data (§21)
 
 ### 1.12 Browser visualisation (§8.3, §14.1)
@@ -281,15 +281,15 @@
 - [x] 1.13.2 Export stored with project, revision, engine version, format, timestamp, checksum
 
 ### 1.14 End-to-end demo
-- [ ] 1.14.1 Prompt "Design an enclosure for a Raspberry Pi with ventilation and mounting holes" → real model in the viewer
-  > The same Pi enclosure is built, validated and stored via the manual parameter path. The prompt path needs the model key (1.11) and a browser check (1.12).
+- [x] 1.14.1 Prompt "Design an enclosure for a Raspberry Pi with ventilation and mounting holes" → real model in the viewer
+  > "Design an enclosure for a Raspberry Pi with ventilation and mounting holes" → SolidCraft model validated live (live model check `pnpm smoke:agent`, 13/13, OpenRouter deepseek-v4.1-flash-1214, 2026-12-25); the viewer shows engine GLBs (browser check, 1.12).
 - [x] 1.14.2 Errors shown honestly in chat and the job panel
 
 ### Phase 1 Exit Gate (§24)
 - [x] AC1 — User creates a new design project
-- [ ] AC2 — User describes a mechanical object in natural language
-- [ ] AC3 — AI produces a validated structured design spec
-  > AC2/AC3: messages are stored and sent to the agent; needs a model key to verify.
+- [x] AC2 — User describes a mechanical object in natural language
+- [x] AC3 — AI produces a validated structured design spec
+  > Live (live model check `pnpm smoke:agent`, 13/13, OpenRouter deepseek-v4.1-flash-1214, 2026-12-25).
 - [x] AC4 — Agent runs real CAD engine operations
   > Real engine operations run for every job (worker); verified with manual specs. The AI-originated case follows AC3.
 - [x] AC5 — A native editable design file is created
@@ -316,8 +316,8 @@
   > `modifyFromSpec` opens the parent `.sc` and applies only the diff (set parameters, delete or add feature groups). Real engine: the shaft edit ran `open → set_parameter`, nothing rebuilt. A part-type change is planned as an explicit *rebuild* and labelled so.
 - [x] 2.1.2 Parameter diff produced and shown as a pending change before it is applied
   > Agent specs become `proposedChanges` with the backend's diff; Apply/Discard in the chat; stale proposals are superseded. The Parameters editor shows the same diff live.
-- [ ] 2.1.3 Examples verified: "increase shaft diameter by 15 mm", "add four mounting holes"
-  > Both changes verified **on the engine** (Ø20→Ø35 exact volume; 4 holes added in place, centres measured). Open: the language model's reading of these sentences needs a provider key (same blocker as 1.11.2–4).
+- [x] 2.1.3 Examples verified: "increase shaft diameter by 15 mm", "add four mounting holes"
+  > Both examples through the real model and the engine (live model check `pnpm smoke:agent`, 13/13, OpenRouter deepseek-v4.1-flash-1214, 2026-12-25): Ø20→Ø35 measured in place; four holes added in place, centres measured.
 
 ### 2.2 Editable properties
 - [x] 2.2.1 Parameter editing in the right panel triggers a modification job
@@ -510,8 +510,8 @@
 - [x] 3.7.3 Space definitions and room schedule panel
 
 ### 3.8 Architectural design agent (§11.4)
-- [ ] 3.8.1 Interpret building requirements → room programme
-  > Built (`architectAgent.ts`: the model only extracts a room programme; requirements kept apart from assumptions); tested with scripted drafts. PENDING: provider key for a live model.
+- [x] 3.8.1 Interpret building requirements → room programme
+  > Live (live model check `pnpm smoke:agent`, 13/13, OpenRouter deepseek-v4.1-flash-1214, 2026-12-25): the model extracts the room programme; code lays it out.
 - [x] 3.8.2 Preliminary spatial relationships
   > Deterministic bands and hall; every room has a door to the hall, a window on an outside wall.
 - [x] 3.8.3 Floor-plan specification generation
@@ -521,8 +521,8 @@
 - [x] 3.8.5 Design alternatives
 
 ### Phase 3 Exit Gate
-- [ ] Prompt "Design a three-bedroom modern house with a double garage" produces a real IFC model
-  > Everything after the model call is verified: the same house as a structured spec builds and validates live (smoke:bim, browser), and a scripted programme for that prompt goes through the agent path. PENDING: an LLM provider key.
+- [x] Prompt "Design a three-bedroom modern house with a double garage" produces a real IFC model
+  > Live (live model check `pnpm smoke:agent`, 13/13, OpenRouter deepseek-v4.1-flash-1214, 2026-12-25): the prompt produced an IFC4 model with three bedrooms and a double garage, geometry validated.
 - [x] IFC is the authoritative source, and drawings and visuals are derived from it
 - [x] Reference test: single rectangular room
   > 18.24 m² = (5.0 − 0.2) × (4.0 − 0.2); envelope −0.1…5.1 × −0.1…4.1 × −0.2…2.95 m.
@@ -758,3 +758,4 @@
 | 2026-12-23 | Phase 2 | Ticked 47 items incl. AC7–AC11 and both reference tests. Open: 2.1.3 + 2.7.11 (LLM key), 2.4.1, 2.5.1, 2.6.7, 2.7.12, 2.10.x (browser check), live smoke run | Claude |
 | 2026-12-25 | Phase 1 / 2 | Live smoke run passed; headless browser check (16 checks) passed. Ticked 1.12.2–5, AC6, 2.4.1, 2.5.1, 2.6.7, 2.7.12, 2.10.1–6 and the Phase 2 exit gate. Fixed 4 bugs it found: double GLB rotation, measure readout in metres, reduced motion read once, no route error screen | Claude |
 | 2026-12-25 | Phase 3 | Ticked 41 items incl. 5 of 6 exit-gate items. Open: 3.1.4, 3.4.5, 3.7.2, 3.8.1, prompt-to-IFC exit item | Claude |
+| 2026-12-25 | Phases 1–3 | Model configured (OpenRouter deepseek-v4.1-flash-1214); live AI check 13/13. Ticked 1.11.2–4, 1.11.8, 1.14.1, AC2, AC3, 2.1.3, 3.8.1 and the Phase 3 prompt exit item | Claude |

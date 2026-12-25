@@ -19,7 +19,8 @@
     "smoke:e2e": "tsx infrastructure/scripts/e2e-smoke.ts",
     "test:convex": "vitest run --config tests/convex/vitest.config.ts",
     "demo:assets": "tsx infrastructure/scripts/build-demo-assets.ts",
-    "smoke:bim": "tsx infrastructure/scripts/e2e-bim.ts"
+    "smoke:bim": "tsx infrastructure/scripts/e2e-bim.ts",
+    "smoke:agent": "tsx infrastructure/scripts/e2e-agent.ts"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",

@@ -30,6 +30,8 @@ One-time setup:
 Verify against the running stack:
 
 - `CONVEX_URL=http://127.0.0.1:3210 pnpm smoke:e2e`: parts (Phase 1–2: build, modify, restore, isolation).
+- `CONVEX_URL=http://127.0.0.1:3210 pnpm smoke:agent`: real prompts through the configured model (needs a provider key):
+  house prompt → IFC, Pi prompt → part, "10 mm taller", "increase shaft diameter by 15 mm", "add four mounting holes", a clarifying question.
 - `CONVEX_URL=http://127.0.0.1:3210 pnpm smoke:bim`: buildings (Phase 3: reference room, openings, house, rebuild, restore, isolation).
 - `CONVEX_URL=http://127.0.0.1:3210 npx tsx infrastructure/scripts/ui-snapshots.ts`: drives the installed Chrome/Edge headless
   over DevTools with a throwaway local account, checks the studio (viewer tools, drawings, history, validation,
