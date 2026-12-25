@@ -1,0 +1,36 @@
+{
+  "sourceKind": "dxf",
+  "drawingUnit": "mm",
+  "metresPerUnit": 0.001,
+  "storeys": [
+    {
+      "name": "Plan",
+      "rooms": [
+        {
+          "label": "Room",
+          "rect": [100, 99.99999999999999, 4900, 3900],
+          "area": 18240000,
+          "rectangularity": 1,
+          "confidence": 1
+        }
+      ],
+      "openings": [],
+      "outline": [-100, -100, 5100, 4100]
+    }
+  ],
+  "dimensions": [
+    {
+      "text": "<>",
+      "valueM": 4.8,
+      "lengthUnits": 4800,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 3.8000000000000003,
+      "lengthUnits": 3800,
+      "confidence": 1
+    }
+  ],
+  "issues": []
+}

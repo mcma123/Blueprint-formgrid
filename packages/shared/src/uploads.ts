@@ -44,7 +44,8 @@ export const ATTACHMENT_TYPES: AttachmentType[] = [
     kind: "sketch",
     mime: "image/svg+xml",
     extensions: ["svg"],
-    sniff: (h) => /<svg|<\?xml/i.test(ascii(h, 256)),
+    // An SVG document: optional XML declaration, comments or DOCTYPE, then the <svg> root.
+    sniff: (h) => /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i.test(ascii(h, 512)),
   },
   {
     kind: "cad",
@@ -58,6 +59,22 @@ export const ATTACHMENT_TYPES: AttachmentType[] = [
     extensions: ["stl"],
     // ASCII STL starts with "solid"; binary STL has an 80-byte header and no magic.
     sniff: () => true,
+  },
+  // Phase 7 (Train mode): drawings to recreate.
+  {
+    kind: "cad",
+    mime: "image/vnd.dxf",
+    extensions: ["dxf"],
+    // ASCII DXF starts with group code 0 + SECTION; binary DXF has its own sentinel.
+    sniff: (h) =>
+      /^\s*0\s*\r?\n\s*SECTION/.test(ascii(h, 64)) ||
+      ascii(h, 22) === "AutoCAD Binary DXF\r\n\u001a\u0000".slice(0, 22),
+  },
+  {
+    kind: "cad",
+    mime: "application/x-step",
+    extensions: ["ifc"],
+    sniff: (h) => ascii(h, 12) === "ISO-10303-21",
   },
   {
     kind: "cad",

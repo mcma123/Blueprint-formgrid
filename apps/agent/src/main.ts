@@ -5,6 +5,7 @@ const { createMastraGenerator, DEFAULT_MODEL, modelReadiness } = await import(".
 const { createAgentServer } = await import("./server.js");
 const { createMastraExplainer } = await import("./explainAgent.js");
 const { createMastraArchitect } = await import("./architectAgent.js");
+const { createMastraPlanReader } = await import("./planReader.js");
 
 const { createLogger } = await import("@formgrid/shared");
 const logger = createLogger("agent");
@@ -19,12 +20,18 @@ const ready = modelReadiness(model, process.env);
 const generate = ready.ok ? createMastraGenerator(model) : null;
 const explain = ready.ok ? createMastraExplainer(model) : null;
 const architect = ready.ok ? createMastraArchitect(model) : null;
+// Train mode reads plan images with TRAIN_VISION_MODEL, else the main model (it must accept images).
+const visionModel = process.env.TRAIN_VISION_MODEL ?? model;
+const readPlan = modelReadiness(visionModel, process.env).ok
+  ? createMastraPlanReader(visionModel)
+  : null;
 const port = Number(process.env.AGENT_PORT ?? 3400);
 createAgentServer({
   secret,
   generate,
   explain,
   architect,
+  readPlan,
   model,
   logger,
   notConfiguredReason: `No language model is configured: ${model} needs ${ready.envVar ?? "a provider key"} on the agent service. The manual parameter and building forms still work.`,

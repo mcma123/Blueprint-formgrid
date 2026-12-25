@@ -468,3 +468,44 @@ export async function runLayoutOptimisation(req: {
     throw new BimError("ENGINE_ERROR", "the optimiser's layout failed an independent check");
   return parsed.data;
 }
+
+/** Train mode (Phase 7): read a drawing (DXF, SVG, IFC; PNG/JPEG with vision hints) into an extracted plan. */
+export async function runIngest(req: {
+  workRoot: string;
+  jobDir: string;
+  bytes: Uint8Array;
+  kind: "dxf" | "svg" | "ifc" | "png" | "jpg";
+  hints?: unknown;
+  timeoutMs?: number;
+  python?: string;
+}): Promise<unknown> {
+  const root = resolve(req.workRoot);
+  const dir = resolve(req.jobDir);
+  if (!(dir + sep).startsWith(root + sep) || dir === root)
+    throw new BimError("PATH_OUTSIDE_WORKROOT", "the job directory must be inside the work root");
+  await mkdir(dir, { recursive: true });
+  const file = `source.${req.kind}`;
+  await writeFile(join(dir, file), req.bytes);
+  const inputs = [file];
+  const args: (string | { file: string })[] = ["ingest", "--file", { file }, "--kind", req.kind];
+  if (req.hints !== undefined) {
+    await writeFile(join(dir, "hints.json"), JSON.stringify(req.hints), "utf8");
+    inputs.push("hints.json");
+    args.push("--hints", { file: "hints.json" });
+  }
+  const r = await run(req.python ?? locatePython(), args, dir, req.timeoutMs ?? 180_000, {
+    inputs,
+  });
+  const raw = lastJson(r.stdout) as {
+    ok?: boolean;
+    plan?: unknown;
+    error?: { code?: string; message?: string };
+  } | null;
+  if (raw?.ok === true) return raw.plan;
+  if (raw && raw.ok === false)
+    throw new BimError("SPEC_INVALID", raw.error?.message ?? "the drawing could not be read");
+  throw new BimError(
+    "BAD_OUTPUT",
+    `ingest gave no result (exit ${r.code}): ${(r.stderr || r.stdout).slice(-400)}`,
+  );
+}

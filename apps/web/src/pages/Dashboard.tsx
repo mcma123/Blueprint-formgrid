@@ -358,6 +358,9 @@ export function Dashboard() {
             <Wordmark />
           </Link>
           <span className="label-tech text-[10px] text-steel">Projects</span>
+          <Link to="/app/train" className="label-tech text-[10px] text-steel hover:text-active">
+            Train
+          </Link>
           <div className="ml-auto flex items-center gap-4">
             <span className="data text-[12px] text-steel">{viewer?.username ?? ""}</span>
             <Button variant="ghost" size="sm" onClick={() => void signOut()}>

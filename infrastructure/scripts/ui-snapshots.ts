@@ -700,6 +700,94 @@ async function collabChecks() {
   } else check("operator account exists (run pnpm smoke:collab first)", false);
 }
 
+/** Phase 7: Train mode — an SVG plan uploaded, read by the worker, recreated, then confirmed in the UI. */
+async function trainChecks() {
+  const { projectId: tp } = await client.mutation(api.train.start, {
+    fileName: "studio.svg",
+    rightsConfirmed: true,
+  });
+  const bytes = readFileSync("packages/recreate/fixtures/single-storey-openings.svg");
+  const up = await client.action(api.artifacts.requestAttachmentUpload, {
+    projectId: tp,
+    fileName: "studio.svg",
+    mimeType: "image/svg+xml",
+    bytes: bytes.length,
+  });
+  await fetch(up.uploadUrl, {
+    method: "PUT",
+    headers: { "content-type": "image/svg+xml" },
+    body: bytes,
+  });
+  await client.action(api.artifacts.confirmAttachment, {
+    artifactId: up.artifactId as Id<"artifacts">,
+  });
+  await client.mutation(api.train.attach, {
+    projectId: tp,
+    artifactId: up.artifactId as Id<"artifacts">,
+  });
+  for (let i = 0; i < 120; i++) {
+    const g = await client.query(api.train.get, { projectId: tp });
+    if (g?.status === "extracted" || g?.status === "failed") break;
+    await sleep(1000);
+  }
+  await cdp("Page.navigate", { url: `${webUrl}/app/train/${tp}` });
+  check(
+    "Train recreation shows the source drawing with the rooms read from it",
+    await waitFor(
+      `document.querySelector('img[alt="Source drawing"]') && document.querySelectorAll('svg[aria-label^="Overlay"] rect').length >= 2 && /from dimension strings/.test(document.body.innerText)`,
+      30000,
+    ),
+  );
+  check(
+    "the recreation is marked as a draft",
+    await waitFor(
+      `/Draft — not verified/i.test(document.querySelector('[data-testid=verification]')?.innerText ?? '')`,
+      5000,
+    ),
+  );
+  await shot("50-train-read");
+  await clickButton("Confirm scale and recreate");
+  check(
+    "after the IFC build, deviations against the drawing are listed",
+    await waitFor(
+      `/largest area deviation/.test(document.querySelector('[data-testid=accuracy]')?.innerText ?? '') && /Confirm recreation/i.test(document.body.innerText)`,
+      120000,
+    ),
+  );
+  await sleep(800);
+  await shot("51-train-recreated");
+  await clickButton("Confirm recreation");
+  check(
+    "confirming marks it verified",
+    await waitFor(
+      `/Confirmed by a person/i.test(document.querySelector('[data-testid=verification]')?.innerText ?? '')`,
+      15000,
+    ),
+  );
+  await cdp("Page.navigate", { url: `${webUrl}/app/train` });
+  check(
+    "Train home lists the recreation and the example library",
+    await waitFor(
+      `/studio\\.svg/.test(document.body.innerText) && /Example library \\(1\\)/i.test(document.body.innerText)`,
+      20000,
+    ),
+  );
+  await shot("52-train-home");
+  await evaluate(
+    `(() => { const c = [...document.querySelectorAll('label')].find(l => /held out/.test(l.textContent))?.querySelector('input'); c?.click(); return true; })()`,
+  );
+  await sleep(800);
+  await clickButton("Run evaluation");
+  check(
+    "held-out evaluation runs and its accuracy is shown in the app",
+    await waitFor(
+      `/score 100 %/.test(document.querySelector('[data-testid=eval-run]')?.innerText ?? '')`,
+      120000,
+    ),
+  );
+  await shot("53-train-evaluation");
+}
+
 const results: { check: string; ok: boolean; detail?: string }[] = [];
 const check = (name: string, ok: boolean, detail?: string) => {
   results.push({ check: name, ok, detail });
@@ -794,6 +882,7 @@ try {
 
   await buildingChecks();
   await assemblyChecks();
+  await trainChecks();
   await collabChecks();
 
   check("no uncaught page exceptions", errors.length === 0, errors.slice(0, 3).join(" | "));

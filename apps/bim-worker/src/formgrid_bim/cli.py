@@ -91,6 +91,17 @@ def main(argv: list[str] | None = None) -> int:
     imp = sub.add_parser("import-ifc")
     imp.add_argument("--file", required=True, type=Path)
     imp.add_argument("--out", required=True, type=Path)
+    ing = sub.add_parser("ingest")
+    ing.add_argument("--file", required=True, type=Path)
+    ing.add_argument("--kind", required=True, choices=["dxf", "svg", "ifc", "png", "jpg", "jpeg"])
+    ing.add_argument("--hints", type=Path, help="vision-model reading of a raster plan (JSON)")
+    rp = sub.add_parser("render-plan")
+    rp.add_argument("--spec", required=True, type=Path)
+    rp.add_argument("--dxf", type=Path)
+    rp.add_argument("--svg", type=Path)
+    rp.add_argument("--png", type=Path)
+    rp.add_argument("--truth", type=Path, help="write the raster ground truth (labels, dimensions)")
+    rp.add_argument("--storey", type=int, default=0)
     opt = sub.add_parser("optimise-layout")
     opt.add_argument("--request", required=True, type=Path)
     sub.add_parser("version")
@@ -101,6 +112,30 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": True, "ifcopenshell": ifcopenshell.version, "python": sys.version.split()[0]}))
         return 0
     try:
+        if args.cmd == "ingest":
+            from .ingest import ingest
+
+            hints = json.loads(args.hints.read_text(encoding="utf-8")) if args.hints else None
+            r = ingest(str(args.file), args.kind, hints)
+            print(json.dumps(r))
+            return 0 if r["ok"] else 2
+        if args.cmd == "render-plan":
+            from .plan_render import render_dxf, render_svg
+            from .spec import parse as parse_spec
+
+            b = parse_spec(json.loads(args.spec.read_text(encoding="utf-8")))
+            if args.dxf:
+                render_dxf(b, str(args.dxf), args.storey)
+            if args.svg:
+                render_svg(b, str(args.svg), args.storey)
+            if args.png:
+                from .plan_render import render_png
+
+                truth = render_png(b, str(args.png), args.storey)
+                if args.truth:
+                    args.truth.write_text(json.dumps(truth), encoding="utf-8")
+            print(json.dumps({"ok": True}))
+            return 0
         if args.cmd == "optimise-layout":
             from .optimise import optimise_layout
 

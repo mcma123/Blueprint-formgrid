@@ -27,6 +27,12 @@ const wait = (el: ReactNode) => (
 );
 import { Docs } from "./pages/Docs";
 import { Join } from "./pages/Join";
+const TrainHome = lazy(() =>
+  import("./pages/train/TrainHome").then((m) => ({ default: m.TrainHome })),
+);
+const Recreation = lazy(() =>
+  import("./pages/train/Recreation").then((m) => ({ default: m.Recreation })),
+);
 const Ops = lazy(() => import("./pages/Ops").then((m) => ({ default: m.Ops })));
 
 function RequireAuth() {
@@ -59,6 +65,8 @@ const router = createBrowserRouter([
           { path: "/app/p/:projectId", element: wait(<Studio />) },
           { path: "/app/join/:token", element: <Join /> },
           { path: "/app/ops", element: wait(<Ops />) },
+          { path: "/app/train", element: wait(<TrainHome />) },
+          { path: "/app/train/:projectId", element: wait(<Recreation />) },
         ],
       },
       { path: "*", element: <Navigate to="/" replace /> },

@@ -32,6 +32,7 @@ import type * as reviews from "../reviews.js";
 import type * as revisions from "../revisions.js";
 import type * as sharing from "../sharing.js";
 import type * as specifications from "../specifications.js";
+import type * as train from "../train.js";
 import type * as users from "../users.js";
 import type * as validation from "../validation.js";
 import type * as worker from "../worker.js";
@@ -67,6 +68,7 @@ declare const fullApi: ApiFromModules<{
   revisions: typeof revisions;
   sharing: typeof sharing;
   specifications: typeof specifications;
+  train: typeof train;
   users: typeof users;
   validation: typeof validation;
   worker: typeof worker;

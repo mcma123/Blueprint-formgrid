@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 464.00 288.00" width="464" height="288">
+<rect x="0" y="0" width="100%" height="100%" fill="#fff"/>
+<g fill="none" stroke="#000" stroke-width="1.5">
+<polygon class="wall" points="60.00,228.00 60.00,60.00 404.00,60.00 404.00,228.00"/>
+<polygon class="wall" points="68.00,68.00 302.00,68.00 302.00,220.00 68.00,220.00"/>
+<polygon class="wall" points="306.00,220.00 306.00,68.00 396.00,68.00 396.00,220.00"/>
+</g>
+<g class="door" id="door-1"><polygon points="88.00,220.00 128.00,220.00 128.00,228.00 88.00,228.00" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="door" id="door-2"><polygon points="302.00,164.00 302.00,132.00 306.00,132.00 306.00,164.00" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-3"><polygon points="168.00,220.00 264.00,220.00 264.00,228.00 168.00,228.00" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-4"><polygon points="124.00,60.00 184.00,60.00 184.00,68.00 124.00,68.00" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-5"><polygon points="396.00,160.00 396.00,128.00 404.00,128.00 404.00,160.00" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<text class="label" x="185.00" y="144.00" font-family="Arial" font-size="12" text-anchor="middle">Studio</text>
+<line class="dim" x1="68.00" y1="206.00" x2="302.00" y2="206.00" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="185.00" y="203.00" font-family="Arial" font-size="9" text-anchor="middle">5850</text>
+<line class="dim" x1="82.00" y1="220.00" x2="82.00" y2="68.00" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="85.00" y="144.00" font-family="Arial" font-size="9">3800</text>
+<text class="label" x="351.00" y="144.00" font-family="Arial" font-size="12" text-anchor="middle">Shower room</text>
+<line class="dim" x1="306.00" y1="206.00" x2="396.00" y2="206.00" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="351.00" y="203.00" font-family="Arial" font-size="9" text-anchor="middle">2250</text>
+<line class="dim" x1="320.00" y1="220.00" x2="320.00" y2="68.00" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="323.00" y="144.00" font-family="Arial" font-size="9">3800</text>
+</svg>

@@ -25,7 +25,8 @@
     "smoke:collab": "tsx infrastructure/scripts/e2e-collab.ts",
     "check:deploy": "tsx infrastructure/scripts/check-deploy-config.ts",
     "smoke:deploy": "tsx infrastructure/scripts/deploy-smoke.ts",
-    "load:test": "tsx infrastructure/scripts/load-test.ts"
+    "load:test": "tsx infrastructure/scripts/load-test.ts",
+    "smoke:train": "tsx infrastructure/scripts/e2e-train.ts"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",
@@ -50,6 +51,7 @@
     "@formgrid/file-export": "workspace:*",
     "@formgrid/shared": "workspace:*",
     "aws4fetch": "1.0.20",
-    "convex": "1.52.0"
+    "convex": "1.52.0",
+    "@formgrid/recreate": "workspace:*"
   }
 }

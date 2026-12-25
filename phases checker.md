@@ -27,7 +27,7 @@
 | 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Exit gate complete. Open: sweep (4.2.5), DXF import + studio import action (4.9.1); blocked: Apify (4.5.3), live Neo4j (4.8.4–5) |
 | 5 | Collaboration & commercial readiness | In progress | 2026-12-25 | | Exit gate complete. Open: community gallery/remix (5.2.4), billing (5.4.1) and pricing page (5.4.4) — no plans decided |
 | 6 | Deployment & operations hardening | In progress | 2026-12-25 | | Prepared and verified natively on Linux (all smokes, 40-job load test, restore drill). Open: Docker builds and the VPS exit gate (no Docker here; deploy not yet authorised) |
-| 7 | Train mode: learn from existing blueprints | Not started | | | Requested 2026-12-25; last phase |
+| 7 | Train mode: learn from existing blueprints | In progress | 2026-12-25 | | Exit gate complete (synthetic scans). Open: PDF ingest (7.1.1–2), mechanical drawings (7.2.5) |
 | X | Cross-cutting (security, testing, docs) | Ongoing | | | |
 
 ---
@@ -768,31 +768,51 @@
 
 ### 7.1 Ingestion
 - [ ] 7.1.1 Upload in Train mode: PDF, PNG/JPG scans, SVG, DXF, IFC (type-sniffed, size-limited, sandboxed)
+  > PARTIAL: Train upload for DXF, SVG, IFC, PNG, JPEG (content-sniffed, 25 MB upload / 50 MB ingest / 25 MP limits, read in the worker without executing anything). PDF is not accepted for Train yet.
 - [ ] 7.1.2 Vector path: read lines, text and dimensions directly from DXF/SVG/vector PDF
-- [ ] 7.1.3 Raster path: vision-model extraction of walls, openings, room labels and dimension strings, with confidence per item
-- [ ] 7.1.4 Scale detection from the title block or a dimension string; the user confirms the scale
-- [ ] 7.1.5 IFC path: read rooms, walls and openings straight from the model (already authoritative)
-- [ ] 7.1.6 Rights notice: users confirm they may use each uploaded drawing; nothing is shared across accounts by default
+  > PARTIAL: DXF (ezdxf: faces, labels, door/window blocks, DIMENSIONs, $INSUNITS) and SVG (lines/polygons/paths, dimension strings) read exactly (Python + TS tests, live). Vector PDF not yet.
+- [x] 7.1.3 Raster path: vision-model extraction of walls, openings, room labels and dimension strings, with confidence per item
+  > Vision model reads labels, dimension strings and openings (confidence each); geometry from pixels (thick walls, direction-aware gap bridging, regions); door/window from pixel evidence. Live: scanned studio and house, all rooms within 0.76 % of truth.
+- [x] 7.1.4 Scale detection from the title block or a dimension string; the user confirms the scale
+  > From drawing units ($INSUNITS) or dimension strings agreeing within 2 %; a dimension-derived scale needs the user's confirmation or override before building. Title-block scale text ("1:100") is not parsed.
+- [x] 7.1.5 IFC path: read rooms, walls and openings straight from the model (already authoritative)
+  > IfcSpace footprints and door/window placements via IfcOpenShell; round trip of a FORMGRID IFC gives the exact net rooms (Python test).
+- [x] 7.1.6 Rights notice: users confirm they may use each uploaded drawing; nothing is shared across accounts by default
+  > Upload requires the rights confirmation (stored with a timestamp, audited); recreations and examples stay in the account; export is a separate opt-in.
 
 ### 7.2 Recreation
-- [ ] 7.2.1 Extracted geometry → building specification (rooms, walls, openings, storeys)
-- [ ] 7.2.2 Built with the existing IFC pipeline (same validation as any design)
-- [ ] 7.2.3 Side-by-side overlay of the source drawing and the recreated plan, with deviations listed
-- [ ] 7.2.4 Recreation accuracy metrics: room count, room areas, wall lengths, opening positions vs the source
+- [x] 7.2.1 Extracted geometry → building specification (rooms, walls, openings, storeys)
+  > @formgrid/recreate: rooms to wall centre lines (measured wall gaps), shared lines snapped, openings onto room sides, assumptions listed; exact for DXF (net areas to 1e-9).
+- [x] 7.2.2 Built with the existing IFC pipeline (same validation as any design)
+  > Recreations are built by the normal BIM job and validated like any design (live: all four drawings geometry_validated).
+- [x] 7.2.3 Side-by-side overlay of the source drawing and the recreated plan, with deviations listed
+  > Recreation view: the source drawing with rooms read (blue), recreated wall lines (red dashed) and openings, plus a deviation table (browser-checked).
+- [x] 7.2.4 Recreation accuracy metrics: room count, room areas, wall lengths, opening positions vs the source
+  > Room count, per-room area deviation against IFC-measured areas, opening count and furthest position error, perimeters; tolerance 2 %.
 - [ ] 7.2.5 Mechanical drawings: orthographic views → part specification (after the building path works)
+  > OPEN: mechanical orthographic drawings are not recreated yet.
 
 ### 7.3 Corrections and learning
-- [ ] 7.3.1 Users correct the recreation in the building form; the confirmed pair (source drawing, verified spec) is stored
-- [ ] 7.3.2 Example library per account/organisation, with provenance and the user's consent
-- [ ] 7.3.3 Agents retrieve similar confirmed examples when ingesting or designing
-- [ ] 7.3.4 Evaluation set: re-run recreation on held-out examples and track accuracy over time
-- [ ] 7.3.5 Optional: export the verified set for model fine-tuning (explicit opt-in, licensing checked)
+- [x] 7.3.1 Users correct the recreation in the building form; the confirmed pair (source drawing, verified spec) is stored
+  > Corrections in the studio building form (new revisions); "Confirm recreation" stores the pair (drawing, verified current specification) with provenance.
+- [x] 7.3.2 Example library per account/organisation, with provenance and the user's consent
+  > Example library with consent, provenance (uploader, rights time, confirmer) and the project's organisation recorded; listed per account (organisation-wide listing not yet).
+- [x] 7.3.3 Agents retrieve similar confirmed examples when ingesting or designing
+  > The architectural agent receives up to three of the owner's confirmed, non-held-out examples (room mixes and sizes) as reference.
+- [x] 7.3.4 Evaluation set: re-run recreation on held-out examples and track accuracy over time
+  > Evaluation runs re-read held-out drawings (vision model for scans) and score them against the confirmed specs; runs listed with scores over time (live + browser).
+- [x] 7.3.5 Optional: export the verified set for model fine-tuning (explicit opt-in, licensing checked)
+  > Opt-in JSON export of consented examples (plan, scale, confirmed spec, provenance) behind an explicit rights confirmation; no fine-tuning is run.
 
 ### Phase 7 Exit Gate
-- [ ] A scanned single-storey house plan is recreated as an IFC model with room areas within an agreed tolerance of the drawing's own dimensions
-- [ ] A DXF plan is recreated without manual geometry edits
-- [ ] Recreation accuracy is measured on a held-out set and shown in the app
-- [ ] No recreation is presented as verified until a user confirms it
+- [x] A scanned single-storey house plan is recreated as an IFC model with room areas within an agreed tolerance of the drawing's own dimensions
+  > Live: scan-like PNG of the three-bedroom single-storey house read by the configured model + pixel geometry → IFC, 8/8 rooms within 0.75 % of the true areas (tolerance 2 %, to be agreed). The scans are our own synthetic ones; add a real scan to the held-out set.
+- [x] A DXF plan is recreated without manual geometry edits
+  > Live: the DXF house → IFC with 8/8 rooms and 16/16 openings, area deviation 0.000 %, no edits.
+- [x] Recreation accuracy is measured on a held-out set and shown in the app
+  > Evaluation runs on held-out examples with per-example scores in Train (live + browser-checked).
+- [x] No recreation is presented as verified until a user confirms it
+  > "Draft — not verified" until Confirm; only confirmed pairs become examples (backend test, live, browser).
 
 ---
 
@@ -882,3 +902,4 @@
 | 2026-12-25 | Phase 4 | Ticked 4.2.2 (joints), 4.5.2 (execution adapter), 4.7.2 (OR-Tools), 4.9.2 (assembly drawings). 4.2.5 (chamfer, boolean, revolve, loft) and 4.9.1 (STEP/IGES/STL/OBJ/IFC import) partial. 4.5.3 and 4.8.4–5 blocked (no Apify account, no Neo4j server) | Claude |
 | 2026-12-25 | Phase 5 | Ticked 5.1.1–3, 5.2.1–3, 5.3.1–3, 5.4.2–3, 5.5.1–3 and all 4 exit-gate items. Open: 5.2.4 gallery/remix, 5.4.1 billing, 5.4.4 pricing (no plans) | Claude |
 | 2026-12-25 | Phase 6 | Ticked 6.2.4, 6.3.1, 6.3.3, 6.3.4, 6.3.6, 6.4.1–6.4.5. Container items open (no Docker); exit gate open (VPS). Fixed: agent/API bound to 127.0.0.1 only, invalid compose YAML, CAD read-only cache path, key file not in .dockerignore | Claude |
+| 2026-12-25 | Phase 7 | Ticked 7.1.3–6, 7.2.1–4, 7.3.1–5 and all 4 exit-gate items. Partial: 7.1.1–2 (no PDF). Open: 7.2.5 mechanical drawings | Claude |

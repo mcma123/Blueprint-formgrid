@@ -8,6 +8,7 @@ import {
 import { runDesignTurn, type DraftGenerator } from "./designAgent.js";
 import { runExplain, type ExplanationGenerator } from "./explainAgent.js";
 import { runArchitectTurn, type BuildingDraftGenerator } from "./architectAgent.js";
+import type { PlanReader } from "./planReader.js";
 
 export interface AgentServerOptions {
   secret: string;
@@ -17,6 +18,8 @@ export interface AgentServerOptions {
   explain?: ExplanationGenerator | null;
   /** Architectural design agent (Phase 3) for projects in the "architectural" category. */
   architect?: BuildingDraftGenerator | null;
+  /** Train mode plan reader (vision); null when no model is configured. */
+  readPlan?: PlanReader | null;
   model?: string;
   notConfiguredReason: string;
   /** Structured request log (5.5.1); silent by default in tests. */
@@ -53,7 +56,10 @@ export function createAgentServer(opts: AgentServerOptions): Server {
       reply(200, { ok: true, modelConfigured: opts.generate !== null });
       return;
     }
-    if (req.method !== "POST" || (req.url !== "/v1/turn" && req.url !== "/v1/explain")) {
+    if (
+      req.method !== "POST" ||
+      (req.url !== "/v1/turn" && req.url !== "/v1/explain" && req.url !== "/v1/read-plan")
+    ) {
       reply(404, { code: "NOT_FOUND" });
       return;
     }
@@ -66,7 +72,7 @@ export function createAgentServer(opts: AgentServerOptions): Server {
     let size = 0;
     for await (const chunk of req) {
       size += (chunk as Buffer).byteLength;
-      if (size > 1_000_000) {
+      if (size > (req.url === "/v1/read-plan" ? 14_000_000 : 1_000_000)) {
         reply(413, { code: "TOO_LARGE" });
         return;
       }
@@ -77,6 +83,50 @@ export function createAgentServer(opts: AgentServerOptions): Server {
       body = JSON.parse(raw);
     } catch {
       reply(400, { code: "BAD_JSON" });
+      return;
+    }
+    if (req.url === "/v1/read-plan") {
+      const b = body as { data?: unknown; mediaType?: unknown; width?: unknown; height?: unknown };
+      const ok =
+        typeof b.data === "string" &&
+        /^[A-Za-z0-9+/=]+$/.test(b.data.slice(0, 200)) &&
+        (b.mediaType === "image/png" || b.mediaType === "image/jpeg") &&
+        Number.isInteger(b.width) &&
+        Number.isInteger(b.height) &&
+        (b.width as number) > 0 &&
+        (b.height as number) > 0 &&
+        (b.width as number) * (b.height as number) <= 25_000_000;
+      if (!ok) {
+        reply(400, {
+          kind: "error",
+          code: "BAD_REQUEST",
+          message: "expected {data (base64), mediaType png|jpeg, width, height}",
+        });
+        return;
+      }
+      if (!opts.readPlan) {
+        reply(200, {
+          kind: "error",
+          code: "MODEL_NOT_CONFIGURED",
+          message: opts.notConfiguredReason,
+        });
+        return;
+      }
+      try {
+        const reading = await opts.readPlan({
+          data: b.data as string,
+          mediaType: b.mediaType as "image/png" | "image/jpeg",
+          width: b.width as number,
+          height: b.height as number,
+        });
+        reply(200, { kind: "reading", reading });
+      } catch (e) {
+        reply(200, {
+          kind: "error",
+          code: "MODEL_ERROR",
+          message: (e instanceof Error ? e.message : String(e)).slice(0, 300),
+        });
+      }
       return;
     }
     if (req.url === "/v1/explain") {

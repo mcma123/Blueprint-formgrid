@@ -8,6 +8,7 @@ import {
   idempotencyKey,
   jobOutputKey,
   verifyLocalUrl,
+  attachmentTypeForName,
 } from "../src/index.js";
 
 describe("storage keys", () => {
@@ -107,5 +108,18 @@ describe("uploads", () => {
     expect(attachmentTypeFor("ref.PNG", "image/png")?.kind).toBe("image");
     expect(attachmentTypeFor("ref.png", "image/jpeg")).toBeUndefined();
     expect(attachmentTypeFor("evil.exe", "application/octet-stream")).toBeUndefined();
+  });
+});
+
+describe("Train mode upload types", () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  it("sniffs DXF, SVG and IFC by content", () => {
+    expect(attachmentTypeForName("plan.dxf")!.sniff(enc("  0\nSECTION\n  2\nHEADER"))).toBe(true);
+    expect(attachmentTypeForName("plan.dxf")!.sniff(enc("<html>"))).toBe(false);
+    expect(
+      attachmentTypeForName("plan.svg")!.sniff(enc('<?xml version="1.0"?>\n<svg xmlns="x">')),
+    ).toBe(true);
+    expect(attachmentTypeForName("plan.svg")!.sniff(enc("<html><svg>"))).toBe(false);
+    expect(attachmentTypeForName("house.ifc")!.sniff(enc("ISO-10303-21;HEADER;"))).toBe(true);
   });
 });

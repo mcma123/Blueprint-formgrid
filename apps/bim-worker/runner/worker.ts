@@ -8,6 +8,7 @@ import {
   bimEngineVersion,
   locatePython,
   runBimBuild,
+  runIngest,
   type BimFile,
   type BimReport,
 } from "@formgrid/bim-adapter";
@@ -201,9 +202,74 @@ export class BimWorker {
       workerId: this.cfg.workerId,
       engines: ["ifcopenshell"],
     });
-    if (!claim) return false;
-    await this.process(claim);
+    if (claim) {
+      await this.process(claim);
+      return true;
+    }
+    // Train mode (Phase 7): read drawings between building jobs.
+    const train = await this.client.mutation(api.train.claimJob, {
+      secret: this.cfg.workerSecret,
+      workerId: this.cfg.workerId,
+    });
+    if (!train) return false;
+    await this.processTrain(train);
     return true;
+  }
+
+  private async processTrain(
+    job: NonNullable<FunctionReturnType<typeof api.train.claimJob>>,
+  ): Promise<void> {
+    const jobDir = resolve(this.cfg.workRoot, "train", job.jobId);
+    const log = this.logger.child({
+      workerId: this.cfg.workerId,
+      trainJobId: job.jobId,
+      kind: job.kind,
+    });
+    try {
+      const url = await this.signer.sign({
+        key: job.storageKey,
+        method: "GET",
+        expiresInSeconds: 120,
+      });
+      const res = await fetch(url);
+      if (!res.ok)
+        throw new BimError(
+          "SPEC_INVALID",
+          `the drawing could not be downloaded (HTTP ${res.status})`,
+        );
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const plan = await runIngest({
+        workRoot: this.cfg.workRoot,
+        jobDir,
+        bytes,
+        kind: job.kind,
+        ...(job.hints ? { hints: job.hints } : {}),
+        ...(this.python ? { python: this.python } : {}),
+        timeoutMs: this.cfg.timeoutMs,
+      });
+      await this.client.mutation(api.train.completeJob, {
+        secret: this.cfg.workerSecret,
+        workerId: this.cfg.workerId,
+        jobId: job.jobId,
+        plan,
+      });
+      log.info("drawing read");
+    } catch (e) {
+      const code = e instanceof BimError ? e.code : "ENGINE_ERROR";
+      const message = e instanceof Error ? e.message : String(e);
+      log.warn("drawing not read", { code, message });
+      await this.client
+        .mutation(api.train.failJob, {
+          secret: this.cfg.workerSecret,
+          workerId: this.cfg.workerId,
+          jobId: job.jobId,
+          code,
+          message: message.slice(0, 500),
+        })
+        .catch((err: unknown) => this.logger.error("could not report train failure", { err }));
+    } finally {
+      await rm(jobDir, { recursive: true, force: true }).catch(() => undefined);
+    }
   }
 
   private async progress(jobId: Id<"designJobs">, stage: Stage): Promise<void> {

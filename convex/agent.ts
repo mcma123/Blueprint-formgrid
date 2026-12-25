@@ -47,12 +47,43 @@ export const context = internalQuery({
       const spec = rev ? await ctx.db.get(rev.specificationId) : null;
       currentSpec = spec?.spec;
     }
+    // Train mode (7.3.3): for buildings, up to three of the owner's confirmed recreations.
+    let examples: AgentTurnRequest["examples"];
+    if (project.category === "architectural") {
+      const rows = (
+        await ctx.db
+          .query("trainExamples")
+          .withIndex("by_owner", (q) => q.eq("ownerId", project.ownerId))
+          .order("desc")
+          .take(20)
+      ).filter((e) => e.consent && !e.heldOut && e.projectId !== projectId);
+      examples = rows.slice(0, 3).map((e) => {
+        const p = parseBuildingSpecification(e.spec);
+        return {
+          fileName: e.fileName.slice(-200),
+          rooms: p.ok
+            ? p.spec.building.storeys
+                .flatMap((st) =>
+                  st.rooms.map((r) => ({
+                    storey: st.name,
+                    name: r.name,
+                    type: r.type,
+                    widthM: r.width / 1000,
+                    depthM: r.depth / 1000,
+                  })),
+                )
+                .slice(0, 80)
+            : [],
+        };
+      });
+    }
     const request: AgentTurnRequest = {
       projectId,
       projectName: project.name,
       category: project.category,
       history,
       ...(currentSpec !== undefined ? { currentSpec } : {}),
+      ...(examples?.length ? { examples } : {}),
     };
     return request;
   },

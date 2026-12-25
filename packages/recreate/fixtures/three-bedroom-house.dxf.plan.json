@@ -1,0 +1,282 @@
+{
+  "sourceKind": "dxf",
+  "drawingUnit": "mm",
+  "metresPerUnit": 0.001,
+  "storeys": [
+    {
+      "name": "Plan",
+      "rooms": [
+        {
+          "label": "Double garage",
+          "rect": [115, 115, 6345.000000000001, 5945],
+          "area": 36320900.00000001,
+          "rectangularity": 1,
+          "confidence": 1
+        },
+        {
+          "label": "Living room",
+          "rect": [6455, 115, 11345, 5945],
+          "area": 28508700,
+          "rectangularity": 1,
+          "confidence": 1
+        },
+        {
+          "label": "Kitchen and dining",
+          "rect": [11455, 115, 15285, 5945],
+          "area": 22328900,
+          "rectangularity": 1,
+          "confidence": 1
+        },
+        {
+          "label": "Hall",
+          "rect": [115, 6055, 15285, 7445],
+          "area": 21086300,
+          "rectangularity": 1,
+          "confidence": 1
+        },
+        {
+          "label": "Bedroom 3",
+          "rect": [115, 7555, 3545, 11385],
+          "area": 13136900,
+          "rectangularity": 1,
+          "confidence": 1
+        },
+        {
+          "label": "Bathroom",
+          "rect": [3655.0000000000005, 7555, 5945, 11385],
+          "area": 8770699.999999998,
+          "rectangularity": 1,
+          "confidence": 1
+        },
+        {
+          "label": "Bedroom 1",
+          "rect": [6055, 7555, 10345, 11385],
+          "area": 16430700,
+          "rectangularity": 1,
+          "confidence": 1
+        },
+        {
+          "label": "Bedroom 2",
+          "rect": [10455, 7555, 15285, 11385],
+          "area": 18498900,
+          "rectangularity": 1,
+          "confidence": 1
+        }
+      ],
+      "openings": [
+        {
+          "kind": "door",
+          "x": 3200,
+          "y": 0,
+          "width": 4800,
+          "confidence": 1
+        },
+        {
+          "kind": "door",
+          "x": 15400,
+          "y": 6750,
+          "width": 1000,
+          "confidence": 1
+        },
+        {
+          "kind": "door",
+          "x": 1010,
+          "y": 6000,
+          "width": 820,
+          "confidence": 1
+        },
+        {
+          "kind": "door",
+          "x": 8850,
+          "y": 6000,
+          "width": 900,
+          "confidence": 1
+        },
+        {
+          "kind": "door",
+          "x": 13350,
+          "y": 6000,
+          "width": 900,
+          "confidence": 1
+        },
+        {
+          "kind": "door",
+          "x": 1810,
+          "y": 7500,
+          "width": 820,
+          "confidence": 1
+        },
+        {
+          "kind": "door",
+          "x": 4780,
+          "y": 7500,
+          "width": 760,
+          "confidence": 1
+        },
+        {
+          "kind": "door",
+          "x": 7110,
+          "y": 7500,
+          "width": 820,
+          "confidence": 1
+        },
+        {
+          "kind": "door",
+          "x": 11510,
+          "y": 7500,
+          "width": 820,
+          "confidence": 1
+        },
+        {
+          "kind": "window",
+          "x": 8900,
+          "y": 0,
+          "width": 2400,
+          "confidence": 1
+        },
+        {
+          "kind": "window",
+          "x": 13400,
+          "y": 0,
+          "width": 1800,
+          "confidence": 1
+        },
+        {
+          "kind": "window",
+          "x": 4.319177157637002e-14,
+          "y": 9450,
+          "width": 1500,
+          "confidence": 1
+        },
+        {
+          "kind": "window",
+          "x": 4800,
+          "y": 11500,
+          "width": 800,
+          "confidence": 1
+        },
+        {
+          "kind": "window",
+          "x": 8200,
+          "y": 11500,
+          "width": 1600,
+          "confidence": 1
+        },
+        {
+          "kind": "window",
+          "x": 12900,
+          "y": 11500,
+          "width": 1600,
+          "confidence": 1
+        },
+        {
+          "kind": "window",
+          "x": 15400,
+          "y": 9300,
+          "width": 1200,
+          "confidence": 1
+        }
+      ],
+      "outline": [-115, -115, 15515, 11615]
+    }
+  ],
+  "dimensions": [
+    {
+      "text": "<>",
+      "valueM": 6.230000000000001,
+      "lengthUnits": 6230.000000000001,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 5.83,
+      "lengthUnits": 5830,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 4.89,
+      "lengthUnits": 4890,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 5.83,
+      "lengthUnits": 5830,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 3.83,
+      "lengthUnits": 3830,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 5.83,
+      "lengthUnits": 5830,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 15.17,
+      "lengthUnits": 15170,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 1.3900000000000001,
+      "lengthUnits": 1390,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 3.43,
+      "lengthUnits": 3430,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 3.83,
+      "lengthUnits": 3830,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 2.2899999999999996,
+      "lengthUnits": 2289.9999999999995,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 3.83,
+      "lengthUnits": 3830,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 4.29,
+      "lengthUnits": 4290,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 3.83,
+      "lengthUnits": 3830,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 4.83,
+      "lengthUnits": 4830,
+      "confidence": 1
+    },
+    {
+      "text": "<>",
+      "valueM": 3.829999999999999,
+      "lengthUnits": 3829.999999999999,
+      "confidence": 1
+    }
+  ],
+  "issues": []
+}

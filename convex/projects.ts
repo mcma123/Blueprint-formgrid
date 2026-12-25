@@ -298,6 +298,20 @@ export const remove = mutation({
       }
       await ctx.db.delete(c._id);
     }
+    // Train mode rows go too; an example kept from this project loses its source drawing (the
+    // file is purged below), so it is removed with it.
+    for (const s of await ctx.db
+      .query("trainSources")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .collect()) {
+      for (const j of await ctx.db
+        .query("trainJobs")
+        .withIndex("by_source", (q) => q.eq("sourceId", s._id))
+        .collect())
+        await ctx.db.delete(j._id);
+      if (s.exampleId) await ctx.db.delete(s.exampleId);
+      await ctx.db.delete(s._id);
+    }
     // Phase 5 collaboration rows go with the project; the audit log stays (accountability).
     for (const t of ["projectMembers", "shareLinks"] as const)
       for (const row of await ctx.db

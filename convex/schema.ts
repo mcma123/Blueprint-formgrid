@@ -192,6 +192,13 @@ export const changeSummary = v.object({
 
 const orgRole = v.union(v.literal("owner"), v.literal("admin"), v.literal("member"));
 const memberRole = v.union(v.literal("editor"), v.literal("reviewer"), v.literal("viewer"));
+const trainKind = v.union(
+  v.literal("dxf"),
+  v.literal("svg"),
+  v.literal("ifc"),
+  v.literal("png"),
+  v.literal("jpg"),
+);
 const usageKind = v.union(
   v.literal("message"),
   v.literal("job"),
@@ -581,4 +588,140 @@ export default defineSchema({
     firedAt: v.number(),
     resolvedAt: v.optional(v.number()),
   }).index("by_rule_status", ["rule", "status"]),
+
+  // ---------------------------------------------------------------- Phase 7: Train mode
+  /** One drawing being recreated; its project holds the upload and the recreated IFC. */
+  trainSources: defineTable({
+    projectId: v.id("projects"),
+    ownerId: v.id("users"),
+    artifactId: v.optional(v.id("artifacts")),
+    fileName: v.string(),
+    kind: trainKind,
+    /** The uploader confirmed they may use this drawing (7.1.6). */
+    rightsConfirmedAt: v.number(),
+    status: v.union(
+      v.literal("awaiting_upload"),
+      v.literal("reading"),
+      v.literal("queued"),
+      v.literal("extracting"),
+      v.literal("extracted"),
+      v.literal("building"),
+      v.literal("confirmed"),
+      v.literal("failed"),
+    ),
+    error: v.optional(errorInfo),
+    /** Vision-model reading of a raster plan (untrusted hints). */
+    reading: v.optional(v.any()),
+    /** Extracted plan (validated against @formgrid/recreate's schema on write). */
+    plan: v.optional(v.any()),
+    scale: v.optional(
+      v.object({
+        metresPerUnit: v.number(),
+        method: v.string(),
+        evidence: v.string(),
+        confirmed: v.boolean(),
+      }),
+    ),
+    recreation: v.optional(
+      v.object({
+        assumptions: v.array(v.string()),
+        issues: v.array(v.string()),
+        roomIds: v.array(v.array(v.string())),
+        shiftM: v.array(v.number()),
+        walls: v.object({
+          exteriorM: v.number(),
+          interiorM: v.number(),
+          exteriorMeasured: v.boolean(),
+          interiorMeasured: v.boolean(),
+        }),
+        jobId: v.optional(v.id("designJobs")),
+      }),
+    ),
+    confirmedAt: v.optional(v.number()),
+    confirmedBy: v.optional(v.id("users")),
+    exampleId: v.optional(v.id("trainExamples")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_owner", ["ownerId", "createdAt"]),
+
+  trainJobs: defineTable({
+    sourceId: v.optional(v.id("trainSources")),
+    exampleId: v.optional(v.id("trainExamples")),
+    evalRunId: v.optional(v.id("trainEvalRuns")),
+    projectId: v.optional(v.id("projects")),
+    kind: trainKind,
+    storageKey: v.string(),
+    hints: v.optional(v.any()),
+    status: v.union(
+      v.literal("queued"),
+      v.literal("running"),
+      v.literal("completed"),
+      v.literal("failed"),
+    ),
+    claimedBy: v.optional(v.string()),
+    leaseExpiresAt: v.optional(v.number()),
+    attempt: v.number(),
+    error: v.optional(errorInfo),
+    createdAt: v.number(),
+    startedAt: v.optional(v.number()),
+    completedAt: v.optional(v.number()),
+  })
+    .index("by_status_created", ["status", "createdAt"])
+    .index("by_source", ["sourceId"])
+    .index("by_eval", ["evalRunId"]),
+
+  /** A user-confirmed pair (drawing, verified specification), with consent and provenance. */
+  trainExamples: defineTable({
+    ownerId: v.id("users"),
+    orgId: v.optional(v.id("organizations")),
+    projectId: v.id("projects"),
+    fileName: v.string(),
+    kind: trainKind,
+    storageKey: v.string(),
+    plan: v.any(),
+    metresPerUnit: v.number(),
+    spec: v.any(),
+    summary: v.object({
+      rooms: v.number(),
+      storeys: v.number(),
+      netAreaM2: v.number(),
+      roomTypes: v.array(v.string()),
+    }),
+    consent: v.boolean(),
+    heldOut: v.boolean(),
+    provenance: v.object({
+      uploadedBy: v.id("users"),
+      rightsConfirmedAt: v.number(),
+      confirmedBy: v.id("users"),
+      confirmedAt: v.number(),
+    }),
+    createdAt: v.number(),
+  })
+    .index("by_owner", ["ownerId", "createdAt"])
+    .index("by_org", ["orgId", "createdAt"]),
+
+  trainEvalRuns: defineTable({
+    ownerId: v.id("users"),
+    status: v.union(v.literal("running"), v.literal("completed")),
+    total: v.number(),
+    results: v.array(
+      v.object({
+        exampleId: v.id("trainExamples"),
+        fileName: v.string(),
+        kind: v.string(),
+        score: v.optional(v.number()),
+        roomsMatched: v.optional(v.number()),
+        roomsExpected: v.optional(v.number()),
+        maxAreaErrorPct: v.optional(v.number()),
+        openingsMatched: v.optional(v.number()),
+        openingsExpected: v.optional(v.number()),
+        error: v.optional(v.string()),
+      }),
+    ),
+    meanScore: v.optional(v.number()),
+    createdAt: v.number(),
+    completedAt: v.optional(v.number()),
+  }).index("by_owner", ["ownerId", "createdAt"]),
 });

@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 745.20 589.20" width="745" height="589">
+<rect x="0" y="0" width="100%" height="100%" fill="#fff"/>
+<g fill="none" stroke="#000" stroke-width="1.5">
+<polygon class="wall" points="60.00,60.00 685.20,60.00 685.20,529.20 60.00,529.20"/>
+<polygon class="wall" points="69.20,520.00 69.20,286.80 318.40,286.80 318.40,520.00"/>
+<polygon class="wall" points="322.80,286.80 518.40,286.80 518.40,520.00 322.80,520.00"/>
+<polygon class="wall" points="522.80,286.80 676.00,286.80 676.00,520.00 522.80,520.00"/>
+<polygon class="wall" points="306.80,226.80 478.40,226.80 482.80,226.80 676.00,226.80 676.00,282.40 522.80,282.40 518.40,282.40 322.80,282.40 318.40,282.40 69.20,282.40 69.20,226.80 206.40,226.80 210.80,226.80 302.40,226.80"/>
+<polygon class="wall" points="69.20,69.20 206.40,69.20 206.40,222.40 69.20,222.40"/>
+<polygon class="wall" points="210.80,222.40 210.80,69.20 302.40,69.20 302.40,222.40"/>
+<polygon class="wall" points="306.80,222.40 306.80,69.20 478.40,69.20 478.40,222.40"/>
+<polygon class="wall" points="676.00,222.40 482.80,222.40 482.80,69.20 676.00,69.20"/>
+</g>
+<g class="door" id="door-1"><polygon points="96.60,520.00 288.60,520.00 288.60,529.20 96.60,529.20" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="door" id="door-2"><polygon points="676.00,274.60 676.00,234.60 685.20,234.60 685.20,274.60" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="door" id="door-3"><polygon points="88.60,282.40 121.40,282.40 121.40,286.80 88.60,286.80" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="door" id="door-4"><polygon points="400.60,282.40 436.60,282.40 436.60,286.80 400.60,286.80" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="door" id="door-5"><polygon points="580.60,282.40 616.60,282.40 616.60,286.80 580.60,286.80" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="door" id="door-6"><polygon points="120.60,222.40 153.40,222.40 153.40,226.80 120.60,226.80" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="door" id="door-7"><polygon points="240.60,222.40 271.00,222.40 271.00,226.80 240.60,226.80" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="door" id="door-8"><polygon points="332.60,222.40 365.40,222.40 365.40,226.80 332.60,226.80" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="door" id="door-9"><polygon points="508.60,222.40 541.40,222.40 541.40,226.80 508.60,226.80" fill="#fff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-10"><polygon points="372.60,520.00 468.60,520.00 468.60,529.20 372.60,529.20" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-11"><polygon points="564.60,520.00 636.60,520.00 636.60,529.20 564.60,529.20" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-12"><polygon points="60.00,176.60 60.00,116.60 69.20,116.60 69.20,176.60" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-13"><polygon points="240.60,60.00 272.60,60.00 272.60,69.20 240.60,69.20" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-14"><polygon points="360.60,60.00 424.60,60.00 424.60,69.20 360.60,69.20" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-15"><polygon points="548.60,60.00 612.60,60.00 612.60,69.20 548.60,69.20" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<g class="window" id="window-16"><polygon points="676.00,176.60 676.00,128.60 685.20,128.60 685.20,176.60" fill="#cfe3ff" stroke="#000" stroke-width="1"/></g>
+<text class="label" x="193.80" y="403.40" font-family="Arial" font-size="12" text-anchor="middle">Double garage</text>
+<line class="dim" x1="69.20" y1="506.00" x2="318.40" y2="506.00" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="193.80" y="503.00" font-family="Arial" font-size="9" text-anchor="middle">6230</text>
+<line class="dim" x1="83.20" y1="520.00" x2="83.20" y2="286.80" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="86.20" y="403.40" font-family="Arial" font-size="9">5830</text>
+<text class="label" x="420.60" y="403.40" font-family="Arial" font-size="12" text-anchor="middle">Living room</text>
+<line class="dim" x1="322.80" y1="506.00" x2="518.40" y2="506.00" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="420.60" y="503.00" font-family="Arial" font-size="9" text-anchor="middle">4890</text>
+<line class="dim" x1="336.80" y1="520.00" x2="336.80" y2="286.80" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="339.80" y="403.40" font-family="Arial" font-size="9">5830</text>
+<text class="label" x="599.40" y="403.40" font-family="Arial" font-size="12" text-anchor="middle">Kitchen and dining</text>
+<line class="dim" x1="522.80" y1="506.00" x2="676.00" y2="506.00" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="599.40" y="503.00" font-family="Arial" font-size="9" text-anchor="middle">3830</text>
+<line class="dim" x1="536.80" y1="520.00" x2="536.80" y2="286.80" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="539.80" y="403.40" font-family="Arial" font-size="9">5830</text>
+<text class="label" x="372.60" y="254.60" font-family="Arial" font-size="12" text-anchor="middle">Hall</text>
+<line class="dim" x1="69.20" y1="268.40" x2="676.00" y2="268.40" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="372.60" y="265.40" font-family="Arial" font-size="9" text-anchor="middle">15170</text>
+<line class="dim" x1="83.20" y1="282.40" x2="83.20" y2="226.80" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="86.20" y="254.60" font-family="Arial" font-size="9">1390</text>
+<text class="label" x="137.80" y="145.80" font-family="Arial" font-size="12" text-anchor="middle">Bedroom 3</text>
+<line class="dim" x1="69.20" y1="208.40" x2="206.40" y2="208.40" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="137.80" y="205.40" font-family="Arial" font-size="9" text-anchor="middle">3430</text>
+<line class="dim" x1="83.20" y1="222.40" x2="83.20" y2="69.20" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="86.20" y="145.80" font-family="Arial" font-size="9">3830</text>
+<text class="label" x="256.60" y="145.80" font-family="Arial" font-size="12" text-anchor="middle">Bathroom</text>
+<line class="dim" x1="210.80" y1="208.40" x2="302.40" y2="208.40" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="256.60" y="205.40" font-family="Arial" font-size="9" text-anchor="middle">2290</text>
+<line class="dim" x1="224.80" y1="222.40" x2="224.80" y2="69.20" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="227.80" y="145.80" font-family="Arial" font-size="9">3830</text>
+<text class="label" x="392.60" y="145.80" font-family="Arial" font-size="12" text-anchor="middle">Bedroom 1</text>
+<line class="dim" x1="306.80" y1="208.40" x2="478.40" y2="208.40" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="392.60" y="205.40" font-family="Arial" font-size="9" text-anchor="middle">4290</text>
+<line class="dim" x1="320.80" y1="222.40" x2="320.80" y2="69.20" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="323.80" y="145.80" font-family="Arial" font-size="9">3830</text>
+<text class="label" x="579.40" y="145.80" font-family="Arial" font-size="12" text-anchor="middle">Bedroom 2</text>
+<line class="dim" x1="482.80" y1="208.40" x2="676.00" y2="208.40" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="579.40" y="205.40" font-family="Arial" font-size="9" text-anchor="middle">4830</text>
+<line class="dim" x1="496.80" y1="222.40" x2="496.80" y2="69.20" stroke="#555" stroke-width="0.6"/>
+<text class="dim" x="499.80" y="145.80" font-family="Arial" font-size="9">3830</text>
+</svg>

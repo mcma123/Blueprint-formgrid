@@ -9,7 +9,7 @@ import type { BuildableCategory } from "./format";
 export function checkAttachment(file: File): string | null {
   const t = attachmentTypeForName(file.name);
   if (!t)
-    return `${file.name}: only images (PNG, JPEG, WebP), PDF, SVG, STEP, STL and GLB are accepted`;
+    return `${file.name}: only images (PNG, JPEG, WebP), PDF, SVG, DXF, IFC, STEP, STL and GLB are accepted`;
   if (file.size > MAX_ATTACHMENT_BYTES)
     return `${file.name}: larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`;
   if (file.size === 0) return `${file.name}: the file is empty`;

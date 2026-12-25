@@ -21,6 +21,26 @@ export const agentTurnRequestSchema = z.object({
   history: z.array(agentHistoryMessageSchema).max(60),
   /** The specification of the current revision, when there is one: modifications start from it. */
   currentSpec: z.unknown().optional(),
+  /** Train mode (7.3.3): the user's confirmed recreations, as reference for buildings. */
+  examples: z
+    .array(
+      z.object({
+        fileName: z.string().max(200),
+        rooms: z
+          .array(
+            z.object({
+              storey: z.string(),
+              name: z.string(),
+              type: z.string(),
+              widthM: z.number(),
+              depthM: z.number(),
+            }),
+          )
+          .max(80),
+      }),
+    )
+    .max(3)
+    .optional(),
 });
 export type AgentTurnRequest = z.infer<typeof agentTurnRequestSchema>;
 
