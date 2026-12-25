@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { expectedBuildingAreas, parseBuildingSpecification } from "@formgrid/design-schema";
 import {
+  comparePartSpecs,
   compareSpecs,
+  extractedPartSchema,
+  partToDesignSpec,
   detectScale,
   extractedPlanSchema,
   planToBuildingSpec,
@@ -64,6 +67,22 @@ describe("Train mode recreation (7.1.4, 7.2.1, 7.2.4)", () => {
       });
     }
 
+  for (const name of ["single-storey-openings", "three-bedroom-house"])
+    it(`${name}.pdf: the title-block scale is found and the rooms match exactly`, () => {
+      const plan = extractedPlanSchema.parse(fx(`${name}.pdf.plan.json`));
+      const scale = detectScale(plan);
+      if ("error" in scale) throw new Error(scale.error);
+      expect(scale.method).toBe("title_block");
+      expect(scale.evidence).toMatch(/SCALE 1:100/);
+      expect(scale.needsConfirmation).toBe(true);
+      const r = planToBuildingSpec(plan, scale.metresPerUnit, { name });
+      expect(r.ok).toBe(true);
+      const cmp = compareSpecs(r.spec!, spec(`${name}.json`));
+      expect(cmp.roomsMatched).toBe(cmp.roomsExpected);
+      expect(cmp.maxAreaErrorPct).toBeLessThan(0.1);
+      expect(cmp.openingsMatched).toBe(cmp.openingsExpected);
+    });
+
   it("lists every assumption it makes", () => {
     const plan = extractedPlanSchema.parse(fx("single-storey-openings.dxf.plan.json"));
     const r = planToBuildingSpec(plan, 0.001, { name: "x" });
@@ -94,5 +113,27 @@ describe("Train mode recreation (7.1.4, 7.2.1, 7.2.4)", () => {
     const r = planToBuildingSpec(plan, 0.0011, { name: "x" });
     const acc = recreationAccuracy(plan, 0.001, r);
     expect(acc.withinTolerance).toBe(false);
+  });
+});
+
+describe("Train mode part drawings (7.2.5)", () => {
+  for (const name of ["plate", "box", "cylinder", "tube", "shaft"])
+    it(`${name}: the engine drawing becomes the same part specification`, () => {
+      const part = extractedPartSchema.parse(fx(`parts/${name}.part.json`));
+      const r = partToDesignSpec(part, part.scale!.paperPerMm, name);
+      expect(r.issues).toEqual([]);
+      expect(r.ok).toBe(true);
+      const truth = fx(`parts/${name}.spec.json`);
+      const cmp = comparePartSpecs(r.spec!, truth);
+      expect(cmp.sameType).toBe(true);
+      expect(cmp.matched).toBe(cmp.expected);
+      expect(cmp.score).toBe(1);
+    });
+
+  it("refuses a shape it cannot recreate instead of guessing", () => {
+    const part = extractedPartSchema.parse({ ...fx("parts/plate.part.json"), shape: null });
+    const r = partToDesignSpec(part, 1.5, "x");
+    expect(r.ok).toBe(false);
+    expect(r.issues.join(" ")).toMatch(/not one FORMGRID can recreate/);
   });
 });

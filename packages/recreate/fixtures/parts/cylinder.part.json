@@ -1,0 +1,39 @@
+{
+ "kind": "part",
+ "sourceKind": "dxf",
+ "shape": "cylinder",
+ "measured": {
+  "diameter": 60.0,
+  "height": 90.0
+ },
+ "views": {
+  "front": [
+   145.0,
+   165.241293544,
+   205.0,
+   255.241293544
+  ],
+  "top": [
+   145.0,
+   41.741293544,
+   205.0,
+   101.741293544
+  ],
+  "side": [
+   35.0,
+   165.241293544,
+   95.0,
+   255.241293544
+  ]
+ },
+ "values": [
+  40.0,
+  60.0
+ ],
+ "scale": {
+  "paperPerMm": 1.5,
+  "method": "dimension",
+  "evidence": "dimension values explain 2 of 2 measured lengths at 1.5 paper mm per mm"
+ },
+ "issues": []
+}

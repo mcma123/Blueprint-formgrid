@@ -1,0 +1,19 @@
+{
+ "schemaVersion": "1.0",
+ "projectType": "mechanical",
+ "name": "shaft",
+ "units": "mm",
+ "components": [
+  {
+   "id": "part",
+   "type": "shaft",
+   "name": "shaft",
+   "parameters": {
+    "diameter1": 30,
+    "length1": 40,
+    "diameter2": 20,
+    "length2": 50
+   }
+  }
+ ]
+}

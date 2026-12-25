@@ -7,9 +7,14 @@
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { ConvexHttpClient } from "convex/browser";
 import { attachmentTypeForName } from "@formgrid/shared";
-import { compareSpecs, parseBuildingSpecificationForTest } from "./train-helpers.js";
+import {
+  comparePartSpecs,
+  compareSpecs,
+  parseBuildingSpecificationForTest,
+} from "./train-helpers.js";
 import { api } from "../../convex/_generated/api.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
 
@@ -38,7 +43,7 @@ const fresh = async () => {
 };
 
 async function upload(projectId: Id<"projects">, path: string, name: string) {
-  const bytes = readFileSync(path);
+  const bytes = path.endsWith(".gz") ? gunzipSync(readFileSync(path)) : readFileSync(path);
   const mime = attachmentTypeForName(name)!.mime;
   const { artifactId, uploadUrl } = await c.action(api.artifacts.requestAttachmentUpload, {
     projectId,
@@ -84,8 +89,8 @@ async function recreateDrawing(file: string, truth: string, label: string) {
     (x) => !!x && ["extracted", "failed"].includes(x.status),
   );
   check(
-    g?.status === "extracted",
-    `${label}: drawing read`,
+    g?.status === "extracted" && !!g.scale,
+    `${label}: drawing read and its scale found`,
     g?.status === "failed"
       ? `${g.error?.code} ${g.error?.message}`
       : `${g?.scale?.method}: ${g?.scale?.evidence}`,
@@ -152,6 +157,73 @@ if (process.env.SKIP_AI !== "1") {
     `${truth}/three-bedroom-house.json`,
     "scanned house",
   );
+}
+
+await recreateDrawing(
+  `${fx}/three-bedroom-house.pdf`,
+  `${truth}/three-bedroom-house.json`,
+  "vector PDF house",
+);
+if (process.env.SKIP_AI !== "1") {
+  await recreateDrawing(
+    `${fx}/single-storey-openings.scan.pdf`,
+    `${truth}/single-storey-openings.json`,
+    "scanned PDF studio",
+  );
+  for (const name of ["plate", "shaft"]) {
+    const { projectId } = await c.mutation(api.train.start, {
+      fileName: `${name}.dxf`,
+      rightsConfirmed: true,
+      discipline: "part",
+    });
+    await c.mutation(api.train.attach, {
+      projectId,
+      artifactId: await upload(projectId, `${fx}/parts/${name}.dxf.gz`, `${name}.dxf`),
+    });
+    let g = await until(
+      () => c.query(api.train.get, { projectId }),
+      (x) => !!x && ["extracted", "failed"].includes(x.status),
+    );
+    check(
+      g?.status === "extracted",
+      `${name} drawing: views read, numbers read by the model`,
+      g?.status === "failed"
+        ? `${g.error?.code} ${g.error?.message}`
+        : `${(g?.plan as { shape?: string })?.shape}; ${g?.scale?.method}: ${g?.scale?.evidence}`,
+    );
+    if (g?.status !== "extracted") continue;
+    await c.mutation(api.train.recreate, { projectId });
+    g = await until(
+      () => c.query(api.train.get, { projectId }),
+      (x) =>
+        !!x?.job &&
+        ["completed", "failed", "cancelled"].includes(x.job.status) &&
+        (!x.job.revisionId || !!x.partAccuracy),
+    );
+    check(
+      g?.job?.status === "completed" && g.validationStatus === "geometry_validated",
+      `${name}: built by the CAD engine and validated`,
+      `${g?.job?.status}, ${g?.validationStatus}`,
+    );
+    check(
+      !!g?.partAccuracy?.withinTolerance,
+      `${name}: engine-measured size matches the drawing`,
+      g?.partAccuracy ? `max ${g.partAccuracy.maxErrorPct.toFixed(4)} %` : "no accuracy",
+    );
+    const rev = g?.job?.revisionId
+      ? await c.query(api.revisions.get, { revisionId: g.job.revisionId })
+      : null;
+    const t = JSON.parse(readFileSync(`${fx}/parts/${name}.spec.json`, "utf8"));
+    if (rev?.specification?.spec) {
+      const cmp = comparePartSpecs(rev.specification.spec as never, t);
+      check(
+        cmp.score === 1,
+        `${name}: matches the specification the drawing came from`,
+        `${cmp.matched}/${cmp.expected} parameters, ${cmp.sameType ? "same type" : "different type"}`,
+      );
+    }
+    check(g?.verified === false, `${name}: draft until confirmed`);
+  }
 }
 
 if (dxf) {

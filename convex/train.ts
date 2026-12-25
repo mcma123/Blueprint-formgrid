@@ -2,7 +2,10 @@ import { v } from "convex/values";
 import {
   compareSpecs,
   detectScale,
+  extractedPartSchema,
   extractedPlanSchema,
+  partAccuracy,
+  partToDesignSpec,
   planToBuildingSpec,
   recreationAccuracy,
   type ExtractedPlan,
@@ -11,6 +14,7 @@ import { expectedBuildingAreas, parseBuildingSpecification } from "@formgrid/des
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  action,
   env,
   internalAction,
   internalMutation,
@@ -22,17 +26,19 @@ import {
 } from "./_generated/server";
 import { appError, requireProject, requireUser, requireWorker } from "./permissions";
 import { audit, meter } from "./lib/governance";
-import { enqueueBuildingBuild } from "./lib/build";
+import { checkSpecification, enqueueBuild, enqueueBuildingBuild } from "./lib/build";
 import { signer } from "./lib/storage";
 
 /**
- * Train mode (Phase 7). A drawing becomes an architectural project: the upload is its
- * attachment, the BIM worker extracts a plan (vector/IFC directly; raster from pixels with a
- * vision model's reading as hints), the user confirms the scale, the plan becomes a building
- * specification built by the normal IFC pipeline, and nothing is "verified" until a person
- * confirms it. Confirmed pairs become examples (with consent) for evaluation and retrieval.
+ * Train mode (Phase 7). A drawing becomes a project: the upload is its attachment, the BIM
+ * worker reads it (vector/IFC directly; scans from pixels with a vision model's reading as
+ * hints; part drawings from their views), the user confirms the scale, the result is built by
+ * the normal pipeline (IFC for floor plans, the CAD engine for parts), and nothing is
+ * "verified" until a person confirms it. Confirmed floor plans become examples (with consent)
+ * for evaluation and retrieval.
  */
 type TrainKind = Doc<"trainSources">["kind"];
+type Discipline = "building" | "part";
 const KINDS: Record<string, TrainKind> = {
   dxf: "dxf",
   svg: "svg",
@@ -40,6 +46,7 @@ const KINDS: Record<string, TrainKind> = {
   png: "png",
   jpg: "jpg",
   jpeg: "jpg",
+  pdf: "pdf",
 };
 const LEASE_MS = 5 * 60_000;
 const MAX_RASTER_BYTES = 10 * 1024 * 1024;
@@ -47,9 +54,12 @@ const MAX_RASTER_BYTES = 10 * 1024 * 1024;
 function kindOf(fileName: string): TrainKind {
   const ext = fileName.toLowerCase().split(".").pop() ?? "";
   const k = KINDS[ext];
-  if (!k) throw appError("INVALID_INPUT", "Train mode reads DXF, SVG, IFC, PNG or JPEG drawings");
+  if (!k)
+    throw appError("INVALID_INPUT", "Train mode reads DXF, SVG, IFC, PDF, PNG or JPEG drawings");
   return k;
 }
+
+const disciplineOf = (s: Doc<"trainSources">): Discipline => s.discipline ?? "building";
 
 async function sourceOf(ctx: QueryCtx, projectId: Id<"projects">) {
   const s = await ctx.db
@@ -62,17 +72,23 @@ async function sourceOf(ctx: QueryCtx, projectId: Id<"projects">) {
 
 /** Step 1: a new recreation project for one drawing. The user must confirm their rights. */
 export const start = mutation({
-  args: { fileName: v.string(), rightsConfirmed: v.literal(true) },
-  handler: async (ctx, { fileName }) => {
+  args: {
+    fileName: v.string(),
+    rightsConfirmed: v.literal(true),
+    discipline: v.optional(v.union(v.literal("building"), v.literal("part"))),
+  },
+  handler: async (ctx, { fileName, discipline = "building" }) => {
     const user = await requireUser(ctx);
     const kind = kindOf(fileName);
+    if (discipline === "part" && kind !== "dxf")
+      throw appError("INVALID_INPUT", "part drawings are read from DXF files for now");
     const base = fileName.replace(/\.[^.]+$/, "").slice(0, 80) || "drawing";
     const now = Date.now();
     const projectId = await ctx.db.insert("projects", {
       ownerId: user._id,
       name: `Recreation: ${base}`,
       description: `Recreated in Train mode from ${fileName.slice(-120)}`,
-      category: "architectural",
+      category: discipline === "part" ? "mechanical" : "architectural",
       status: "draft",
       archived: false,
       meshQuality: "standard",
@@ -84,6 +100,7 @@ export const start = mutation({
       ownerId: user._id,
       fileName: fileName.slice(-200),
       kind,
+      discipline,
       rightsConfirmedAt: now,
       status: "awaiting_upload",
       createdAt: now,
@@ -93,7 +110,7 @@ export const start = mutation({
       projectId,
       actorId: user._id,
       action: "train.start",
-      detail: `${fileName.slice(-120)} (rights confirmed)`,
+      detail: `${fileName.slice(-120)}, ${discipline} (rights confirmed)`,
     });
     return { projectId, sourceId };
   },
@@ -108,6 +125,8 @@ async function queueJob(
     projectId?: Id<"projects">;
     kind: TrainKind;
     storageKey: string;
+    mode?: "plan" | "part";
+    stage?: "ingest" | "render";
     hints?: unknown;
   },
 ) {
@@ -133,6 +152,7 @@ export const attach = mutation({
     if (kindOf(a.fileName) !== src.kind)
       throw appError("INVALID_INPUT", "the uploaded file is not the announced type");
     await meter(ctx, user._id, "job", { projectId });
+    const part = disciplineOf(src) === "part";
     const raster = src.kind === "png" || src.kind === "jpg";
     await ctx.db.patch(src._id, {
       artifactId,
@@ -147,6 +167,9 @@ export const attach = mutation({
         projectId,
         kind: src.kind,
         storageKey: a.storageKey,
+        mode: part ? "part" : "plan",
+        // Part drawings are first rendered so a vision model can read their numbers.
+        stage: part ? "render" : "ingest",
       });
   },
 });
@@ -160,23 +183,17 @@ export const rasterContext = internalQuery({
     if (a.sourceId) {
       const s = await ctx.db.get(a.sourceId);
       const art = s?.artifactId ? await ctx.db.get(s.artifactId) : null;
-      return s && art
-        ? {
-            storageKey: art.storageKey,
-            mimeType: art.mimeType,
-            kind: s.kind,
-            projectId: s.projectId,
-          }
-        : null;
+      if (!s || !art) return null;
+      const part = disciplineOf(s) === "part";
+      // Which image the model reads: a part's rendering, a scanned PDF's page, or the upload.
+      const key = part ? s.previewKey : (s.rasterKey ?? art.storageKey);
+      const kind = part ? "png" : (s.rasterKind ?? s.kind);
+      if (!key) return null;
+      return { storageKey: key, kind, part, projectId: s.projectId };
     }
     const e = a.exampleId ? await ctx.db.get(a.exampleId) : null;
     return e
-      ? {
-          storageKey: e.storageKey,
-          mimeType: e.kind === "png" ? "image/png" : "image/jpeg",
-          kind: e.kind,
-          projectId: e.projectId,
-        }
+      ? { storageKey: e.storageKey, kind: e.kind, part: false, projectId: e.projectId }
       : null;
   },
 });
@@ -206,15 +223,18 @@ function toBase64(b: Uint8Array): string {
   return btoa(s);
 }
 
-/** Raster path: the agent's vision model reads labels, dimension strings and openings. */
+/** Vision path: the agent's model reads a scan (labels, dimensions, openings) or a part drawing (numbers). */
 export const readRaster = internalAction({
   args: {
     sourceId: v.optional(v.id("trainSources")),
     exampleId: v.optional(v.id("trainExamples")),
     evalRunId: v.optional(v.id("trainEvalRuns")),
+    /** Evaluation of a scanned-PDF example: the page image the worker just extracted. */
+    storageKey: v.optional(v.string()),
+    kind: v.optional(v.union(v.literal("png"), v.literal("jpg"))),
   },
-  handler: async (ctx, a) => {
-    const fail = async (code: string, message: string) => {
+  handler: async (ctx, a): Promise<void> => {
+    const fail = async (code: string, message: string): Promise<void> => {
       if (a.sourceId)
         await ctx.runMutation(internal.train.markFailed, { sourceId: a.sourceId, code, message });
       if (a.evalRunId && a.exampleId)
@@ -224,54 +244,82 @@ export const readRaster = internalAction({
           error: `${code}: ${message}`,
         });
     };
-    const c = await ctx.runQuery(internal.train.rasterContext, {
+    const c: {
+      storageKey: string;
+      kind: TrainKind;
+      part: boolean;
+      projectId: Id<"projects">;
+    } | null = await ctx.runQuery(internal.train.rasterContext, {
       ...(a.sourceId ? { sourceId: a.sourceId } : {}),
       ...(a.exampleId ? { exampleId: a.exampleId } : {}),
     });
     if (!c) return fail("NOT_FOUND", "the drawing is missing");
+    const storageKey = a.storageKey ?? c.storageKey;
+    const kind = a.kind ?? c.kind;
     if (!env.AGENT_URL || !env.AGENT_SECRET)
       return fail(
         "NOT_CONFIGURED",
-        "reading scanned drawings needs the agent service (AGENT_URL / AGENT_SECRET)",
+        "reading drawing images needs the agent service (AGENT_URL / AGENT_SECRET)",
       );
-    const url = await signer().sign({ key: c.storageKey, method: "GET", expiresInSeconds: 120 });
+    const url = await signer().sign({ key: storageKey, method: "GET", expiresInSeconds: 120 });
     const res = await fetch(url);
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (!res.ok || bytes.length > MAX_RASTER_BYTES)
       return fail("UNREADABLE", "the image could not be read (or is over 10 MB)");
     const size = imageSize(bytes);
     if (!size) return fail("UNREADABLE", "not a PNG or JPEG image");
-    let body: {
+    let body!: {
       kind?: string;
-      reading?: { isFloorPlan: boolean };
+      reading?: { isFloorPlan?: boolean; isEngineeringDrawing?: boolean };
       code?: string;
       message?: string;
     };
-    try {
-      const r = await fetch(`${env.AGENT_URL.replace(/\/$/, "")}/v1/read-plan`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${env.AGENT_SECRET}`,
-        },
-        body: JSON.stringify({
-          data: toBase64(bytes),
-          mediaType: c.kind === "png" ? "image/png" : "image/jpeg",
-          ...size,
-        }),
-      });
-      body = await r.json();
-    } catch (e) {
-      return fail("AGENT_UNREACHABLE", String(e).slice(0, 200));
+    const payload = JSON.stringify({
+      data: toBase64(bytes),
+      mediaType: kind === "png" ? "image/png" : "image/jpeg",
+      ...size,
+      ...(c.part ? { mode: "part" } : {}),
+    });
+    // Model readings vary run to run: a floor plan read without any dimension string (no scale
+    // possible) is read once more before the user is asked for the scale by hand.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await fetch(`${env.AGENT_URL.replace(/\/$/, "")}/v1/read-plan`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${env.AGENT_SECRET}`,
+          },
+          body: payload,
+        });
+        body = await r.json();
+      } catch (e) {
+        return fail("AGENT_UNREACHABLE", String(e).slice(0, 200));
+      }
+      const dims = (body.reading as { dimensions?: unknown[] } | undefined)?.dimensions;
+      if (
+        c.part ||
+        attempt >= 1 ||
+        body.kind !== "reading" ||
+        (Array.isArray(dims) && dims.length > 0)
+      )
+        break;
     }
     if (body.kind !== "reading" || !body.reading)
-      return fail(body.code ?? "AGENT_ERROR", body.message ?? "the plan could not be read");
-    if (!body.reading.isFloorPlan)
-      return fail("NOT_A_PLAN", "the image does not look like a floor plan");
+      return fail(body.code ?? "AGENT_ERROR", body.message ?? "the drawing could not be read");
+    if (c.part ? !body.reading.isEngineeringDrawing : !body.reading.isFloorPlan)
+      return fail(
+        "NOT_A_PLAN",
+        c.part
+          ? "the image does not look like a part drawing"
+          : "the image does not look like a floor plan",
+      );
     await ctx.runMutation(internal.train.queueRaster, {
       ...(a.sourceId ? { sourceId: a.sourceId } : {}),
       ...(a.exampleId ? { exampleId: a.exampleId } : {}),
       ...(a.evalRunId ? { evalRunId: a.evalRunId } : {}),
+      ...(a.storageKey ? { storageKey: a.storageKey } : {}),
+      ...(a.kind ? { kind: a.kind } : {}),
       hints: body.reading,
     });
   },
@@ -282,6 +330,8 @@ export const queueRaster = internalMutation({
     sourceId: v.optional(v.id("trainSources")),
     exampleId: v.optional(v.id("trainExamples")),
     evalRunId: v.optional(v.id("trainEvalRuns")),
+    storageKey: v.optional(v.string()),
+    kind: v.optional(v.union(v.literal("png"), v.literal("jpg"))),
     hints: v.any(),
   },
   handler: async (ctx, a) => {
@@ -290,21 +340,38 @@ export const queueRaster = internalMutation({
       const art = s?.artifactId ? await ctx.db.get(s.artifactId) : null;
       if (!s || !art) return;
       await ctx.db.patch(s._id, { reading: a.hints, status: "queued", updatedAt: Date.now() });
-      await queueJob(ctx, {
-        sourceId: s._id,
-        projectId: s.projectId,
-        kind: s.kind,
-        storageKey: art.storageKey,
-        hints: a.hints,
-      });
+      if (disciplineOf(s) === "part")
+        // The model read the numbers; the worker now reads the geometry from the DXF itself.
+        await queueJob(ctx, {
+          sourceId: s._id,
+          projectId: s.projectId,
+          kind: s.kind,
+          storageKey: art.storageKey,
+          mode: "part",
+          stage: "ingest",
+          hints: { ...a.hints, mode: "part" },
+        });
+      else
+        await queueJob(ctx, {
+          sourceId: s._id,
+          projectId: s.projectId,
+          kind: s.rasterKind ?? s.kind,
+          storageKey: s.rasterKey ?? art.storageKey,
+          mode: "plan",
+          stage: "ingest",
+          hints: a.hints,
+        });
     } else if (a.exampleId && a.evalRunId) {
       const e = await ctx.db.get(a.exampleId);
       if (e)
         await queueJob(ctx, {
           exampleId: e._id,
           evalRunId: a.evalRunId,
-          kind: e.kind,
-          storageKey: e.storageKey,
+          projectId: e.projectId,
+          kind: a.kind ?? e.kind,
+          storageKey: a.storageKey ?? e.storageKey,
+          mode: "plan",
+          stage: "ingest",
           hints: a.hints,
         });
     }
@@ -352,7 +419,15 @@ export const claimJob = mutation({
       startedAt: now,
     });
     if (job.sourceId) await ctx.db.patch(job.sourceId, { status: "extracting", updatedAt: now });
-    return { jobId: job._id, kind: job.kind, storageKey: job.storageKey, hints: job.hints ?? null };
+    return {
+      jobId: job._id,
+      kind: job.kind,
+      storageKey: job.storageKey,
+      mode: job.mode ?? "plan",
+      stage: job.stage ?? "ingest",
+      projectId: job.projectId ?? null,
+      hints: job.hints ?? null,
+    };
   },
 });
 
@@ -397,12 +472,94 @@ export const failJob = mutation({
 });
 
 export const completeJob = mutation({
-  args: { secret: v.string(), workerId: v.string(), jobId: v.id("trainJobs"), plan: v.any() },
+  args: {
+    secret: v.string(),
+    workerId: v.string(),
+    jobId: v.id("trainJobs"),
+    plan: v.optional(v.any()),
+    /** A scanned PDF: the worker stored its page image here for the vision path. */
+    raster: v.optional(
+      v.object({ storageKey: v.string(), kind: v.union(v.literal("png"), v.literal("jpg")) }),
+    ),
+    /** A part drawing rendered to PNG for reading and display. */
+    render: v.optional(v.object({ storageKey: v.string() })),
+  },
   handler: async (ctx, a) => {
     requireWorker(a.secret);
     const job = await ctx.db.get(a.jobId);
     if (!job || job.claimedBy !== a.workerId || job.status !== "running")
       throw appError("INVALID_STATE", "not this worker's job");
+    // Files a worker reports must sit in the job's own project.
+    const ownKey = (key: string) =>
+      job.projectId !== undefined && key.startsWith(`projects/${job.projectId}/`);
+    if (a.raster || a.render) {
+      const key = (a.raster ?? a.render)!.storageKey;
+      if (!ownKey(key))
+        return failJobInternal(
+          ctx,
+          job,
+          "BAD_OUTPUT",
+          "the worker reported a file outside the project",
+        );
+      await ctx.db.patch(job._id, { status: "completed", completedAt: Date.now() });
+      if (job.evalRunId && job.exampleId && a.raster) {
+        await ctx.scheduler.runAfter(0, internal.train.readRaster, {
+          exampleId: job.exampleId,
+          evalRunId: job.evalRunId,
+          storageKey: key,
+          kind: a.raster.kind,
+        });
+        return;
+      }
+      if (!job.sourceId) return;
+      await ctx.db.patch(job.sourceId, {
+        ...(a.raster ? { rasterKey: key, rasterKind: a.raster.kind } : { previewKey: key }),
+        status: "reading",
+        updatedAt: Date.now(),
+      });
+      await ctx.scheduler.runAfter(0, internal.train.readRaster, { sourceId: job.sourceId });
+      return;
+    }
+    if (job.mode === "part") {
+      const parsed = extractedPartSchema.safeParse(a.plan);
+      if (!parsed.success)
+        return failJobInternal(
+          ctx,
+          job,
+          "BAD_OUTPUT",
+          "the extracted part has an unexpected shape",
+        );
+      const part = parsed.data;
+      await ctx.db.patch(job._id, { status: "completed", completedAt: Date.now() });
+      if (!job.sourceId) return;
+      const s = part.scale;
+      await ctx.db.patch(job.sourceId, {
+        plan: part,
+        status: part.shape ? "extracted" : "failed",
+        ...(part.shape
+          ? {}
+          : {
+              error: {
+                code: "UNSUPPORTED_SHAPE",
+                message:
+                  part.issues.join("; ").slice(0, 500) || "the part's shape was not recognised",
+              },
+            }),
+        // Same field as floor plans: real metres per drawing unit (here paper mm).
+        ...(s
+          ? {
+              scale: {
+                metresPerUnit: 0.001 / s.paperPerMm,
+                method: s.method,
+                evidence: s.evidence,
+                confirmed: false,
+              },
+            }
+          : {}),
+        updatedAt: Date.now(),
+      });
+      return;
+    }
     const parsed = extractedPlanSchema.safeParse(a.plan);
     if (!parsed.success)
       return failJobInternal(ctx, job, "BAD_OUTPUT", "the extracted plan has an unexpected shape");
@@ -440,7 +597,7 @@ export const completeJob = mutation({
 });
 
 // ------------------------------------------------------------------ recreation
-/** Step 3: confirm the scale; the plan becomes a building specification built by the IFC worker. */
+/** Step 3: confirm the scale; the result is built by the IFC worker (plans) or the CAD engine (parts). */
 export const recreate = mutation({
   args: { projectId: v.id("projects"), metresPerUnit: v.optional(v.number()) },
   handler: async (ctx, { projectId, metresPerUnit }) => {
@@ -448,22 +605,59 @@ export const recreate = mutation({
     const src = await sourceOf(ctx, projectId);
     if (!src.plan || (src.status !== "extracted" && src.status !== "building"))
       throw appError("INVALID_STATE", "the drawing has not been read yet");
-    const plan = extractedPlanSchema.parse(src.plan);
     const mpu = metresPerUnit ?? src.scale?.metresPerUnit;
     if (!mpu || !Number.isFinite(mpu) || mpu <= 0 || mpu > 10)
       throw appError("INVALID_INPUT", "enter the drawing's scale (metres per drawing unit)");
-    const r = planToBuildingSpec(plan, mpu, { name: project.name.replace(/^Recreation: /, "") });
-    if (!r.ok || !r.spec)
-      throw appError(
-        "INVALID_INPUT",
-        `the drawing cannot be recreated yet: ${r.issues.slice(0, 5).join("; ")}`,
-      );
-    const { jobId } = await enqueueBuildingBuild(ctx, {
-      project,
-      spec: r.spec,
-      source: "manual",
-      requestedBy: user._id,
-    });
+    const name = project.name.replace(/^Recreation: /, "");
+    let jobId: Id<"designJobs">;
+    let recreation: NonNullable<Doc<"trainSources">["recreation"]>;
+    if (disciplineOf(src) === "part") {
+      const part = extractedPartSchema.parse(src.plan);
+      const r = partToDesignSpec(part, 0.001 / mpu, name);
+      if (!r.ok || !r.spec)
+        throw appError(
+          "INVALID_INPUT",
+          `the part cannot be recreated yet: ${r.issues.slice(0, 5).join("; ")}`,
+        );
+      const check = checkSpecification(r.spec);
+      if (!check.ok) throw appError("INVALID_INPUT", check.issues.join("; "));
+      ({ jobId } = await enqueueBuild(ctx, {
+        project,
+        spec: check.spec,
+        source: "manual",
+        requestedBy: user._id,
+      }));
+      recreation = {
+        assumptions: r.assumptions,
+        issues: r.issues,
+        roomIds: [],
+        shiftM: [0, 0],
+        expectedBox: r.expectedBox ?? [],
+        jobId,
+      };
+    } else {
+      const plan = extractedPlanSchema.parse(src.plan);
+      const r = planToBuildingSpec(plan, mpu, { name });
+      if (!r.ok || !r.spec)
+        throw appError(
+          "INVALID_INPUT",
+          `the drawing cannot be recreated yet: ${r.issues.slice(0, 5).join("; ")}`,
+        );
+      ({ jobId } = await enqueueBuildingBuild(ctx, {
+        project,
+        spec: r.spec,
+        source: "manual",
+        requestedBy: user._id,
+      }));
+      recreation = {
+        assumptions: r.assumptions,
+        issues: r.issues,
+        roomIds: r.roomIds,
+        shiftM: [...r.shiftM],
+        walls: r.walls,
+        jobId,
+      };
+    }
     const method =
       metresPerUnit !== undefined && metresPerUnit !== src.scale?.metresPerUnit
         ? "user"
@@ -476,14 +670,7 @@ export const recreate = mutation({
         evidence: method === "user" ? "entered by the user" : (src.scale?.evidence ?? ""),
         confirmed: true,
       },
-      recreation: {
-        assumptions: r.assumptions,
-        issues: r.issues,
-        roomIds: r.roomIds,
-        shiftM: [...r.shiftM],
-        walls: r.walls,
-        jobId,
-      },
+      recreation,
       updatedAt: Date.now(),
     });
     await audit(ctx, {
@@ -501,7 +688,7 @@ function accuracyFor(
   spec: unknown,
   measured?: { specId: string; name: string; netAreaM2: number }[],
 ) {
-  if (!src.plan || !src.scale || !src.recreation) return null;
+  if (!src.plan || !src.scale || !src.recreation?.walls) return null;
   const plan = extractedPlanSchema.parse(src.plan);
   const parsed = parseBuildingSpecification(spec);
   if (!parsed.ok) return null;
@@ -534,16 +721,25 @@ export const get = query({
     const job = src.recreation?.jobId ? await ctx.db.get(src.recreation.jobId) : null;
     const rev = job?.revisionId ? await ctx.db.get(job.revisionId) : null;
     const spec = rev ? await ctx.db.get(rev.specificationId) : null;
-    // Accuracy against the drawing: the recreation as built (IFC-measured areas when available).
-    const accuracy = rev && spec ? accuracyFor(src, spec.spec, rev.building?.spaces) : null;
+    const part = disciplineOf(src) === "part";
+    const box = src.recreation?.expectedBox;
+    // Accuracy against the drawing: IFC-measured room areas, or the engine-measured part box.
+    const accuracy =
+      !part && rev && spec ? accuracyFor(src, spec.spec, rev.building?.spaces) : null;
+    const partAcc =
+      part && rev && box?.length === 3
+        ? partAccuracy([box[0]!, box[1]!, box[2]!], rev.measured)
+        : null;
     const current = project.currentRevisionId ? await ctx.db.get(project.currentRevisionId) : null;
     return {
       sourceId: src._id,
       fileName: src.fileName,
       kind: src.kind,
+      discipline: disciplineOf(src),
       status: src.status,
       error: src.error ?? null,
       artifactId: src.artifactId ?? null,
+      hasPreview: Boolean(src.previewKey ?? src.rasterKey),
       plan: src.plan ?? null,
       reading: src.reading ?? null,
       scale: src.scale ?? null,
@@ -557,6 +753,7 @@ export const get = query({
           }
         : null,
       accuracy,
+      partAccuracy: partAcc,
       validationStatus: rev?.validationStatus ?? null,
       currentRevision: current
         ? { _id: current._id, number: current.number, validationStatus: current.validationStatus }
@@ -566,6 +763,24 @@ export const get = query({
       rightsConfirmedAt: src.rightsConfirmedAt,
       canEdit: role === "owner" || role === "editor",
     };
+  },
+});
+
+export const previewContext = internalQuery({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    await requireProject(ctx, projectId, "view");
+    const s = await sourceOf(ctx, projectId);
+    return s.previewKey ?? s.rasterKey ?? null;
+  },
+});
+
+/** A short-lived link to the rendered drawing (parts) or a scanned PDF's page image. */
+export const previewUrl = action({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }): Promise<string | null> => {
+    const key = await ctx.runQuery(internal.train.previewContext, { projectId });
+    return key ? signer().sign({ key, method: "GET", expiresInSeconds: 300 }) : null;
   },
 });
 
@@ -582,6 +797,7 @@ export const list = query({
       projectId: s.projectId,
       fileName: s.fileName,
       kind: s.kind,
+      discipline: disciplineOf(s),
       status: s.status,
       verified: s.status === "confirmed",
       createdAt: s.createdAt,
@@ -589,7 +805,7 @@ export const list = query({
   },
 });
 
-/** Step 4: a person confirms the recreation (after any corrections in the building form). */
+/** Step 4: a person confirms the recreation (after any corrections in the studio). */
 export const confirm = mutation({
   args: { projectId: v.id("projects"), useAsExample: v.boolean(), heldOut: v.boolean() },
   handler: async (ctx, a) => {
@@ -603,11 +819,27 @@ export const confirm = mutation({
     const rev = project.currentRevisionId ? await ctx.db.get(project.currentRevisionId) : null;
     if (!rev || rev.validationStatus === "validation_failed")
       throw appError("INVALID_STATE", "there is no validated revision to confirm");
+    const now = Date.now();
+    if (disciplineOf(src) === "part") {
+      // Part recreations are confirmed, but the example library holds floor plans only for now.
+      await ctx.db.patch(src._id, {
+        status: "confirmed",
+        confirmedAt: now,
+        confirmedBy: user._id,
+        updatedAt: now,
+      });
+      await audit(ctx, {
+        projectId: a.projectId,
+        actorId: user._id,
+        action: "train.confirm",
+        detail: `part, revision ${rev.number}`,
+      });
+      return;
+    }
     const specDoc = await ctx.db.get(rev.specificationId);
     const parsed = specDoc ? parseBuildingSpecification(specDoc.spec) : null;
     if (!parsed?.ok)
       throw appError("INVALID_STATE", "the current revision is not a building specification");
-    const now = Date.now();
     let exampleId: Id<"trainExamples"> | undefined;
     if (a.useAsExample) {
       const art = src.artifactId ? await ctx.db.get(src.artifactId) : null;
@@ -668,19 +900,44 @@ async function myExamples(ctx: QueryCtx, userId: Id<"users">) {
     .take(500);
 }
 
+/** Examples in the organisations the user belongs to, shared by their members (7.3.2). */
+async function orgExamples(ctx: QueryCtx, userId: Id<"users">) {
+  const orgs = await ctx.db
+    .query("orgMembers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  const out: Doc<"trainExamples">[] = [];
+  for (const m of orgs)
+    out.push(
+      ...(
+        await ctx.db
+          .query("trainExamples")
+          .withIndex("by_org", (q) => q.eq("orgId", m.orgId))
+          .order("desc")
+          .take(200)
+      ).filter((e) => e.ownerId !== userId),
+    );
+  return out;
+}
+
 export const examples = query({
   args: {},
   handler: async (ctx) => {
     const user = await requireUser(ctx);
-    return (await myExamples(ctx, user._id)).map((e) => ({
+    const row = (e: Doc<"trainExamples">, shared: boolean) => ({
       _id: e._id,
       projectId: e.projectId,
       fileName: e.fileName,
       kind: e.kind,
       summary: e.summary,
       heldOut: e.heldOut,
+      shared,
       createdAt: e.createdAt,
-    }));
+    });
+    return [
+      ...(await myExamples(ctx, user._id)).map((e) => row(e, false)),
+      ...(await orgExamples(ctx, user._id)).map((e) => row(e, true)),
+    ];
   },
 });
 
@@ -737,8 +994,11 @@ export const evaluate = mutation({
         await queueJob(ctx, {
           exampleId: e._id,
           evalRunId: runId,
+          projectId: e.projectId,
           kind: e.kind,
           storageKey: e.storageKey,
+          mode: "plan",
+          stage: "ingest",
         });
     }
     return runId;

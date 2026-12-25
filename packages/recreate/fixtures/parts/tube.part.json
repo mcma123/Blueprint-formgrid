@@ -1,0 +1,41 @@
+{
+ "kind": "part",
+ "sourceKind": "dxf",
+ "shape": "tube",
+ "measured": {
+  "outerDiameter": 60.0,
+  "innerDiameter": 45.0,
+  "height": 75.0
+ },
+ "views": {
+  "front": [
+   145.0,
+   176.491293544,
+   205.0,
+   251.491293544
+  ],
+  "top": [
+   145.0,
+   45.491293544,
+   205.0,
+   105.491293544
+  ],
+  "side": [
+   35.0,
+   176.491293544,
+   95.0,
+   251.491293544
+  ]
+ },
+ "values": [
+  40.0,
+  30.0,
+  50.0
+ ],
+ "scale": {
+  "paperPerMm": 1.5,
+  "method": "dimension",
+  "evidence": "dimension values explain 3 of 3 measured lengths at 1.5 paper mm per mm"
+ },
+ "issues": []
+}

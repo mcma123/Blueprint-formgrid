@@ -1,0 +1,21 @@
+{
+ "schemaVersion": "1.0",
+ "projectType": "mechanical",
+ "name": "plate",
+ "units": "mm",
+ "components": [
+  {
+   "id": "part",
+   "type": "plate",
+   "name": "plate",
+   "parameters": {
+    "length": 120,
+    "width": 80,
+    "thickness": 6,
+    "holeDiameter": 6,
+    "holeSpacingX": 100,
+    "holeSpacingY": 60
+   }
+  }
+ ]
+}

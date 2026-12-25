@@ -93,13 +93,21 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--out", required=True, type=Path)
     ing = sub.add_parser("ingest")
     ing.add_argument("--file", required=True, type=Path)
-    ing.add_argument("--kind", required=True, choices=["dxf", "svg", "ifc", "png", "jpg", "jpeg"])
+    ing.add_argument("--kind", required=True, choices=["dxf", "svg", "ifc", "png", "jpg", "jpeg", "pdf"])
     ing.add_argument("--hints", type=Path, help="vision-model reading of a raster plan (JSON)")
+    ip = sub.add_parser("ingest-part")
+    ip.add_argument("--file", required=True, type=Path)
+    ip.add_argument("--hints", type=Path)
+    rd = sub.add_parser("render-drawing")
+    rd.add_argument("--file", required=True, type=Path)
+    rd.add_argument("--out", required=True, type=Path)
     rp = sub.add_parser("render-plan")
     rp.add_argument("--spec", required=True, type=Path)
     rp.add_argument("--dxf", type=Path)
     rp.add_argument("--svg", type=Path)
     rp.add_argument("--png", type=Path)
+    rp.add_argument("--pdf", type=Path)
+    rp.add_argument("--scanned-pdf", type=Path)
     rp.add_argument("--truth", type=Path, help="write the raster ground truth (labels, dimensions)")
     rp.add_argument("--storey", type=int, default=0)
     opt = sub.add_parser("optimise-layout")
@@ -119,6 +127,27 @@ def main(argv: list[str] | None = None) -> int:
             r = ingest(str(args.file), args.kind, hints)
             print(json.dumps(r))
             return 0 if r["ok"] else 2
+        if args.cmd == "ingest-part":
+            from .ingest_part import ingest_part_dxf
+
+            hints = json.loads(args.hints.read_text(encoding="utf-8")) if args.hints else None
+            try:
+                part = ingest_part_dxf(str(args.file), hints)
+            except Exception as e:  # untrusted drawing: report, never crash the worker
+                print(json.dumps({"ok": False, "error": {"code": "UNREADABLE", "message": f"{type(e).__name__}: {e}"[:300]}}))
+                return 2
+            print(json.dumps({"ok": True, "plan": part}, default=float))
+            return 0
+        if args.cmd == "render-drawing":
+            from .ingest_part import render_dxf_png
+
+            try:
+                size = render_dxf_png(str(args.file), str(args.out))
+            except Exception as e:
+                print(json.dumps({"ok": False, "error": {"code": "UNREADABLE", "message": f"{type(e).__name__}: {e}"[:300]}}))
+                return 2
+            print(json.dumps({"ok": True, **size}))
+            return 0
         if args.cmd == "render-plan":
             from .plan_render import render_dxf, render_svg
             from .spec import parse as parse_spec
@@ -128,6 +157,14 @@ def main(argv: list[str] | None = None) -> int:
                 render_dxf(b, str(args.dxf), args.storey)
             if args.svg:
                 render_svg(b, str(args.svg), args.storey)
+            if args.pdf:
+                from .plan_render import render_pdf
+
+                render_pdf(b, str(args.pdf), args.storey)
+            if args.scanned_pdf:
+                from .plan_render import render_scanned_pdf
+
+                render_scanned_pdf(b, str(args.scanned_pdf), args.storey)
             if args.png:
                 from .plan_render import render_png
 

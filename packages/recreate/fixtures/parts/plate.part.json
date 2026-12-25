@@ -1,0 +1,49 @@
+{
+ "kind": "part",
+ "sourceKind": "dxf",
+ "shape": "plate",
+ "measured": {
+  "length": 180.0,
+  "width": 120.0,
+  "height": 9.0,
+  "holes": {
+   "diameter": 9.0,
+   "spacingX": 150.0,
+   "spacingY": 90.0
+  }
+ },
+ "views": {
+  "front": [
+   205.0,
+   256.25,
+   385.0,
+   265.25
+  ],
+  "top": [
+   205.0,
+   92.75,
+   385.0,
+   212.75
+  ],
+  "side": [
+   35.0,
+   256.25,
+   155.0,
+   265.25
+  ]
+ },
+ "values": [
+  120.0,
+  80.0,
+  6.0,
+  6.0,
+  100.0,
+  60.0
+ ],
+ "scale": {
+  "paperPerMm": 1.5,
+  "method": "dimension",
+  "evidence": "dimension values explain 5 of 5 measured lengths at 1.5 paper mm per mm"
+ },
+ "issues": []
+}

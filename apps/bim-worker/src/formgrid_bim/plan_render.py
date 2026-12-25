@@ -9,6 +9,7 @@ exactly, which is how the ingest paths and the recreation pipeline are tested an
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
@@ -182,3 +183,118 @@ def render_png(b: Building, path: str, storey_index: int = 0, px_per_m: float = 
         img = Image.fromarray(arr)
     img.save(path)
     return {"width": W, "height": H, "pxPerM": px_per_m, "labels": labels, "dimensions": dims}
+
+
+PT_PER_M_PAPER = 72 / 0.0254  # PDF points per metre of paper
+
+
+def _pdf(objects: list[bytes]) -> bytes:
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for i, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for o in offsets:
+        out += f"{o:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+def _pdf_text(s: str) -> str:
+    return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def render_pdf(b: Building, path: str, storey_index: int = 0, scale: int = 100) -> None:
+    """A vector plan PDF on A3 landscape at 1:scale: thick wall outlines, room labels, thin
+    dimension lines with millimetre strings, and a title block with 'SCALE 1:scale'."""
+    pl = _plan(b, storey_index)
+    W, H = 1190.55, 841.89
+    k = PT_PER_M_PAPER / scale  # points per real metre
+    minx, miny, maxx, maxy = pl["outline"].bounds
+    ox, oy = 60 - minx * k, 160 - miny * k
+
+    def P(x: float, y: float) -> tuple[float, float]:
+        return (ox + x * k, oy + y * k)
+
+    ops = ["1.6 w 0 0 0 RG"]
+
+    def ring(poly: Polygon) -> None:
+        pts = [P(x, y) for x, y in list(poly.exterior.coords)[:-1]]
+        ops.append(f"{pts[0][0]:.3f} {pts[0][1]:.3f} m " + " ".join(f"{x:.3f} {y:.3f} l" for x, y in pts[1:]) + " h S")
+
+    ring(pl["outline"])
+    for r in pl["rooms"]:
+        ring(r["poly"])
+    ops.append("0.4 w")
+    for o in pl["openings"]:
+        (sx, sy), (ux, uy), w, t = o["start"], o["dir"], o["width"], o["t"]
+        nx, ny = -uy, ux
+        if o["kind"] == "window":
+            for kk in (-0.2, 0.2):
+                a, c = P(sx + nx * t * kk, sy + ny * t * kk), P(sx + ux * w + nx * t * kk, sy + uy * w + ny * t * kk)
+                ops.append(f"{a[0]:.3f} {a[1]:.3f} m {c[0]:.3f} {c[1]:.3f} l S")
+        else:
+            # Door leaf (hinge → tip) and its quarter swing arc (tip → closing point on the wall).
+            hx, hy = sx + nx * t / 2, sy + ny * t / 2
+            a, c = P(hx, hy), P(hx + nx * w, hy + ny * w)
+            ops.append(f"{a[0]:.3f} {a[1]:.3f} m {c[0]:.3f} {c[1]:.3f} l S")
+            kk = 0.5523 * w
+            c1 = P(hx + nx * w + ux * kk, hy + ny * w + uy * kk)
+            c2 = P(hx + ux * w + nx * kk, hy + uy * w + ny * kk)
+            e = P(hx + ux * w, hy + uy * w)
+            ops.append(f"{c[0]:.3f} {c[1]:.3f} m {c1[0]:.3f} {c1[1]:.3f} {c2[0]:.3f} {c2[1]:.3f} {e[0]:.3f} {e[1]:.3f} c S")
+    texts = []
+    for r in pl["rooms"]:
+        c = r["poly"].representative_point()
+        x, y = P(c.x, c.y)
+        texts.append((x - 20, y, 9, r["name"]))
+        x0, y0, x1, y1 = r["poly"].bounds
+        a, c2 = P(x0, y0 + 0.35), P(x1, y0 + 0.35)
+        ops.append(f"{a[0]:.3f} {a[1]:.3f} m {c2[0]:.3f} {c2[1]:.3f} l S")
+        texts.append(((a[0] + c2[0]) / 2 - 8, a[1] + 2, 6, str(round((x1 - x0) * MM))))
+        a, c2 = P(x0 + 0.35, y0), P(x0 + 0.35, y1)
+        ops.append(f"{a[0]:.3f} {a[1]:.3f} m {c2[0]:.3f} {c2[1]:.3f} l S")
+        texts.append((a[0] + 2, (a[1] + c2[1]) / 2, 6, str(round((y1 - y0) * MM))))
+    # Title block (thin lines) bottom right.
+    ops.append(f"0.4 w {W - 330:.2f} 30 300 70 re S")
+    texts += [(W - 320, 80, 10, b.project_name[:60]), (W - 320, 60, 8, f"SCALE 1:{scale}"), (W - 320, 42, 8, "DIMENSIONS IN MM")]
+    for x, y, size, s in texts:
+        ops.append(f"BT /F1 {size} Tf {x:.2f} {y:.2f} Td ({_pdf_text(s)}) Tj ET")
+    content = "\n".join(ops).encode("latin-1", "replace")
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {W} {H}] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>".encode(),
+        f"<< /Length {len(content)} >>\nstream\n".encode() + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    Path(path).write_bytes(_pdf(objs))
+
+
+def render_scanned_pdf(b: Building, path: str, storey_index: int = 0, px_per_m: float = 50.0) -> dict[str, Any]:
+    """A 'scanned' PDF: the raster plan (render_png) as one JPEG image filling the page."""
+    import io
+
+    from PIL import Image
+
+    tmp = io.BytesIO()
+    png_path = str(Path(path).with_suffix(".tmp.png"))
+    truth = render_png(b, png_path, storey_index, px_per_m)
+    img = Image.open(png_path).convert("L")
+    img.save(tmp, "JPEG", quality=92)
+    Path(png_path).unlink()
+    jpg = tmp.getvalue()
+    w, h = img.size
+    pw, ph = w * 0.72, h * 0.72
+    content = f"q {pw:.2f} 0 0 {ph:.2f} 0 0 cm /Im1 Do Q".encode()
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw:.2f} {ph:.2f}] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>".encode(),
+        f"<< /Length {len(content)} >>\nstream\n".encode() + content + b"\nendstream",
+        f"<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode /Length {len(jpg)} >>\nstream\n".encode() + jpg + b"\nendstream",
+    ]
+    Path(path).write_bytes(_pdf(objs))
+    return truth

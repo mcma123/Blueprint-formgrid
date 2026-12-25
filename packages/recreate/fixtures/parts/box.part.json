@@ -1,0 +1,41 @@
+{
+ "kind": "part",
+ "sourceKind": "dxf",
+ "shape": "box",
+ "measured": {
+  "length": 120.0,
+  "width": 75.0,
+  "height": 45.0
+ },
+ "views": {
+  "front": [
+   235.5,
+   218.0,
+   355.5,
+   263.0
+  ],
+  "top": [
+   235.5,
+   95.0,
+   355.5,
+   170.0
+  ],
+  "side": [
+   64.5,
+   218.0,
+   139.5,
+   263.0
+  ]
+ },
+ "values": [
+  80.0,
+  50.0,
+  30.0
+ ],
+ "scale": {
+  "paperPerMm": 1.5,
+  "method": "dimension",
+  "evidence": "dimension values explain 3 of 3 measured lengths at 1.5 paper mm per mm"
+ },
+ "issues": []
+}

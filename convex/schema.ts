@@ -198,6 +198,7 @@ const trainKind = v.union(
   v.literal("ifc"),
   v.literal("png"),
   v.literal("jpg"),
+  v.literal("pdf"),
 );
 const usageKind = v.union(
   v.literal("message"),
@@ -597,6 +598,13 @@ export default defineSchema({
     artifactId: v.optional(v.id("artifacts")),
     fileName: v.string(),
     kind: trainKind,
+    /** A floor plan (building) or an orthographic drawing of one part (7.2.5). */
+    discipline: v.optional(v.union(v.literal("building"), v.literal("part"))),
+    /** A scanned PDF's page image, extracted by the worker for the vision path. */
+    rasterKey: v.optional(v.string()),
+    rasterKind: v.optional(v.union(v.literal("png"), v.literal("jpg"))),
+    /** A part drawing rendered to PNG (outlined text included) for reading and display. */
+    previewKey: v.optional(v.string()),
     /** The uploader confirmed they may use this drawing (7.1.6). */
     rightsConfirmedAt: v.number(),
     status: v.union(
@@ -628,12 +636,16 @@ export default defineSchema({
         issues: v.array(v.string()),
         roomIds: v.array(v.array(v.string())),
         shiftM: v.array(v.number()),
-        walls: v.object({
-          exteriorM: v.number(),
-          interiorM: v.number(),
-          exteriorMeasured: v.boolean(),
-          interiorMeasured: v.boolean(),
-        }),
+        walls: v.optional(
+          v.object({
+            exteriorM: v.number(),
+            interiorM: v.number(),
+            exteriorMeasured: v.boolean(),
+            interiorMeasured: v.boolean(),
+          }),
+        ),
+        /** Parts: the bounding box the drawing implies [x, y, z] mm. */
+        expectedBox: v.optional(v.array(v.number())),
         jobId: v.optional(v.id("designJobs")),
       }),
     ),
@@ -653,6 +665,8 @@ export default defineSchema({
     projectId: v.optional(v.id("projects")),
     kind: trainKind,
     storageKey: v.string(),
+    mode: v.optional(v.union(v.literal("plan"), v.literal("part"))),
+    stage: v.optional(v.union(v.literal("ingest"), v.literal("render"))),
     hints: v.optional(v.any()),
     status: v.union(
       v.literal("queued"),

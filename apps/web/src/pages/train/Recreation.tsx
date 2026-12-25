@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from "convex/react";
-import { useMemo, useState } from "react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
@@ -147,6 +147,115 @@ function Overlay({
   );
 }
 
+type Part = {
+  shape: string | null;
+  measured: Record<string, unknown>;
+  values: number[];
+  issues: string[];
+};
+type PartAcc = {
+  checks: { name: string; drawingMm: number; recreatedMm: number; errorPct: number }[];
+  maxErrorPct: number;
+  withinTolerance: boolean;
+  tolerancePct: number;
+};
+
+/** A part drawing: the rendered sheet, what was recognised, and the drawing vs the built part. */
+function PartPanel({
+  part,
+  previewUrl,
+  paperPerMm,
+  acc,
+}: {
+  part: Part;
+  previewUrl: string | null;
+  paperPerMm: number | null;
+  acc: PartAcc | null;
+}) {
+  const real = (v: unknown) =>
+    typeof v === "number" && paperPerMm ? (v / paperPerMm).toFixed(2) : "—";
+  const rows: [string, string][] = [];
+  for (const [k, v] of Object.entries(part.measured)) {
+    if (typeof v === "number") rows.push([k, `${real(v)} mm`]);
+    else if (Array.isArray(v))
+      (v as { diameter?: number; length?: number }[]).forEach((st, i) =>
+        rows.push([`step ${i + 1}`, `Ø${real(st.diameter)} × ${real(st.length)} mm`]),
+      );
+    else if (v && typeof v === "object")
+      rows.push([
+        k,
+        Object.entries(v as Record<string, number>)
+          .map(([a, b]) => `${a} ${real(b)}`)
+          .join(", ") + " mm",
+      ]);
+  }
+  return (
+    <div className="space-y-4">
+      <div className="border border-line bg-white">
+        {previewUrl ? (
+          <img src={previewUrl} alt="Part drawing" className="block w-full" />
+        ) : (
+          <p className="p-10 text-center text-steel">Rendering the drawing…</p>
+        )}
+      </div>
+      <section className="border border-line bg-white p-4 text-[13px]" aria-label="Recognised part">
+        <h2 className="label-tech text-[10.5px] text-steel">Recognised from the views</h2>
+        <p className="mt-1 font-semibold" data-testid="part-shape">
+          {part.shape ?? "not recognised"}
+        </p>
+        <table className="data mt-2 w-full text-[12px]">
+          <tbody>
+            {rows.map(([k, v]) => (
+              <tr key={k} className="border-t border-line">
+                <td className="py-1 text-steel">{k}</td>
+                <td>{v}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {part.values.length > 0 && (
+          <p className="data mt-2 text-[11px] text-steel">
+            Values read on the drawing: {part.values.join(", ")}
+          </p>
+        )}
+      </section>
+      {acc && (
+        <section className="border border-line bg-white p-4 text-[13px]" aria-label="Deviations">
+          <h2 className="label-tech text-[10.5px] text-steel">
+            Drawing vs the part the engine built
+          </h2>
+          <p
+            className={`mt-1 font-semibold ${acc.withinTolerance ? "text-ok" : "text-err"}`}
+            data-testid="accuracy"
+          >
+            largest size deviation {acc.maxErrorPct.toFixed(3)} % (tolerance {acc.tolerancePct} %)
+          </p>
+          <table className="data mt-2 w-full text-[12px]">
+            <thead>
+              <tr className="text-left text-steel">
+                <th>Extent</th>
+                <th>Drawing mm</th>
+                <th>Engine-measured mm</th>
+                <th>Deviation</th>
+              </tr>
+            </thead>
+            <tbody>
+              {acc.checks.map((c) => (
+                <tr key={c.name} className="border-t border-line">
+                  <td className="py-1">{c.name}</td>
+                  <td>{c.drawingMm.toFixed(2)}</td>
+                  <td>{c.recreatedMm.toFixed(2)}</td>
+                  <td>{c.errorPct.toFixed(3)} %</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </div>
+  );
+}
+
 export function Recreation() {
   const { projectId } = useParams();
   const pid = projectId as Id<"projects">;
@@ -158,6 +267,22 @@ export function Recreation() {
   const recreate = useMutation(api.train.recreate);
   const confirm = useMutation(api.train.confirm);
   const { url } = useSignedUrl(g?.artifactId ?? undefined);
+  const getPreview = useAction(api.train.previewUrl);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const hasPreview = g?.hasPreview ?? false;
+  useEffect(() => {
+    if (!hasPreview) return;
+    let live = true;
+    getPreview({ projectId: pid }).then(
+      (u) => {
+        if (live) setPreviewUrl(u);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [hasPreview, getPreview, pid]);
   const [mmPerUnit, setMmPerUnit] = useState("");
   const [keep, setKeep] = useState(true);
   const [heldOut, setHeldOut] = useState(false);
@@ -191,6 +316,8 @@ export function Recreation() {
     }
   };
   const acc = g.accuracy;
+  const isPart = g.discipline === "part";
+  const imageUrl = g.kind === "pdf" ? previewUrl : (url ?? null);
   return (
     <div className="min-h-screen bg-[#f6f8fa]">
       <header className="border-b border-line bg-white">
@@ -215,10 +342,23 @@ export function Recreation() {
       </header>
       <main className="mx-auto grid max-w-[1300px] gap-6 px-6 py-8 lg:grid-cols-[1fr_380px]">
         <div className="space-y-4">
-          {plan ? (
+          {isPart && g.plan ? (
+            <PartPanel
+              part={g.plan as Part}
+              previewUrl={previewUrl}
+              paperPerMm={g.scale ? 0.001 / g.scale.metresPerUnit : null}
+              acc={g.partAccuracy}
+            />
+          ) : isPart ? (
+            <div className="border border-line bg-white p-10 text-center text-[14px] text-steel">
+              {g.status === "failed"
+                ? `Could not read the drawing: ${g.error?.message}`
+                : `Status: ${g.status.replace("_", " ")}…`}
+            </div>
+          ) : plan ? (
             <Overlay
               plan={plan}
-              imageUrl={url ?? null}
+              imageUrl={imageUrl}
               spec={specRooms}
               shift={g.recreation?.shiftM ?? null}
               mpu={g.scale?.metresPerUnit ?? null}
@@ -277,14 +417,22 @@ export function Recreation() {
             <h2 className="label-tech text-[10.5px] text-steel">Scale</h2>
             {g.scale ? (
               <p className="mt-1">
-                1 {plan?.drawingUnit ?? "unit"} ={" "}
+                1 {isPart ? "mm on paper" : (plan?.drawingUnit ?? "unit")} ={" "}
                 <b>{(g.scale.metresPerUnit * 1000).toFixed(4)} mm</b>
+                {isPart && (
+                  <span className="data text-[11px] text-steel">
+                    {" "}
+                    (drawing scale {(0.001 / g.scale.metresPerUnit).toFixed(3)} : 1)
+                  </span>
+                )}
                 <span className="block text-[12px] text-steel">
                   {g.scale.method === "units"
                     ? "from the drawing's units"
                     : g.scale.method === "dimension"
-                      ? "from dimension strings"
-                      : "entered by hand"}
+                      ? "from dimension values"
+                      : g.scale.method === "title_block"
+                        ? "from the title block"
+                        : "entered by hand"}
                   : {g.scale.evidence}
                   {!g.scale.confirmed && " — check it before building"}
                 </span>
@@ -345,7 +493,8 @@ export function Recreation() {
               <p className="mt-2 text-[12px] text-steel">
                 Build job: {g.job?.status ?? "—"}
                 {g.validationStatus ? ` · ${g.validationStatus.replace(/_/g, " ")}` : ""}. Correct
-                anything in the studio's building form, then confirm here.
+                anything in the studio ({isPart ? "parameters" : "building form"}), then confirm
+                here.
               </p>
             </section>
           )}
@@ -356,11 +505,17 @@ export function Recreation() {
                 Confirm that revision {g.currentRevision.number} is a correct recreation of the
                 drawing. Until then it is shown as a draft.
               </p>
-              <label className="mt-2 flex items-center gap-2 text-[12px]">
-                <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />{" "}
-                Keep as an example in my library
-              </label>
-              {keep && (
+              {!isPart && (
+                <label className="mt-2 flex items-center gap-2 text-[12px]">
+                  <input
+                    type="checkbox"
+                    checked={keep}
+                    onChange={(e) => setKeep(e.target.checked)}
+                  />{" "}
+                  Keep as an example in my library
+                </label>
+              )}
+              {keep && !isPart && (
                 <label className="mt-1 flex items-center gap-2 text-[12px]">
                   <input
                     type="checkbox"
@@ -376,7 +531,11 @@ export function Recreation() {
                 disabled={busy}
                 onClick={() =>
                   void run(() =>
-                    confirm({ projectId: pid, useAsExample: keep, heldOut: keep && heldOut }),
+                    confirm({
+                      projectId: pid,
+                      useAsExample: keep && !isPart,
+                      heldOut: keep && heldOut && !isPart,
+                    }),
                   )
                 }
               >

@@ -223,6 +223,20 @@ def _path_points(d: str) -> list[list[tuple[float, float]]]:
     return subs
 
 
+def _dimension_line(lines: list[tuple[tuple[float, float], tuple[float, float]]], pt: Point):
+    """The line a dimension string labels: text sits at the middle of its line, so the line whose
+    midpoint is nearest (and within half its length) wins over one that merely passes close."""
+    best, best_d = None, float("inf")
+    for a, b in lines:
+        ln = math.dist(a, b)
+        if ln <= 0:
+            continue
+        d = math.dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), (pt.x, pt.y))
+        if d < 0.5 * ln and d < best_d:
+            best, best_d = (a, b), d
+    return best
+
+
 def ingest_svg(path: str) -> dict[str, Any]:
     raw = Path(path).read_bytes()
     if re.search(rb"<!DOCTYPE|<!ENTITY", raw[:4096], re.I):
@@ -298,8 +312,8 @@ def ingest_svg(path: str) -> dict[str, Any]:
         if v is None:
             continue
         pt = Point(t["x"], t["y"])
-        best = min(dim_lines or segs, key=lambda s: LineString(s).distance(pt), default=None)
-        length = math.dist(*best) if best is not None and LineString(best).distance(pt) < 0.5 * math.dist(*best) else None
+        best = _dimension_line(dim_lines or segs, pt)
+        length = math.dist(*best) if best is not None else None
         dims.append({"text": t["text"], "valueM": v, "lengthUnits": length, "confidence": 0.9 if length else 0.3})
     rooms, outline = _rooms(segs, labels, issues)
     if not dims:
@@ -375,6 +389,14 @@ def ingest(path: str, kind: str, hints: dict[str, Any] | None = None) -> dict[st
     try:
         if kind in ("png", "jpg", "jpeg"):
             plan = ingest_raster(str(p), hints or {})
+        elif kind == "pdf":
+            plan = ingest_pdf(str(p), hints)
+            if "raster" in plan:
+                return {"ok": True, "raster": plan["raster"]}
+        elif kind == "dxf" and (hints or {}).get("mode") == "part":
+            from .ingest_part import ingest_part_dxf
+
+            plan = ingest_part_dxf(str(p), hints)
         else:
             plan = {"dxf": ingest_dxf, "svg": ingest_svg, "ifc": ingest_ifc}[kind](str(p))
     except KeyError:
@@ -548,19 +570,191 @@ def ingest_raster(path: str, hints: dict[str, Any]) -> dict[str, Any]:
         else:
             kind, confidence = (best["kind"], 0.6) if near else ("window", 0.4)
         openings.append({"kind": kind, "x": sx, "y": sy, "width": width, "confidence": confidence})
-    # Dimensions: a string measuring a room's width/depth → its length in pixels on that room.
+    # Dimensions: which measured room width/depth each value is. The model's room/axis pairing is
+    # not trusted on its own (it swaps axes at times): the scale is the factor under which the
+    # most values equal some measured room extent; each value then takes the extent it fits.
     dims = []
     by_label = {r["label"]: r for r in rooms}
-    for dh in hints.get("dimensions", []):
-        v = dimension_value_m(str(dh.get("text", "")))
-        r = by_label.get(dh.get("room") or "")
+    extents = [(r["label"], ax, (r["rect"][2] - r["rect"][0]) if ax == "x" else (r["rect"][3] - r["rect"][1])) for r in rooms for ax in ("x", "y")]
+    vals = [(dh, dimension_value_m(str(dh.get("text", "")))) for dh in hints.get("dimensions", [])]
+    best_s, best_hits = None, 0
+    for _, v in vals:
+        if not v:
+            continue
+        for _, _, ln in extents:
+            s_ = v / ln
+            hits = sum(1 for _, v2 in vals if v2 and any(abs(v2 / (l2 * s_) - 1) <= 0.015 for _, _, l2 in extents))
+            if hits > best_hits:
+                best_s, best_hits = s_, hits
+    for dh, v in vals:
         length = None
-        if r and dh.get("axis") in ("x", "y"):
-            x0, y0, x1, y1 = r["rect"]
-            length = (x1 - x0) if dh["axis"] == "x" else (y1 - y0)
-        dims.append({"text": str(dh.get("text", ""))[:40], "valueM": v, "lengthUnits": length, "confidence": 0.8 if length else 0.3})
+        confidence = 0.3
+        if v and best_s and best_hits >= 2:
+            label, ax, ln = min(extents, key=lambda e: abs(v / (e[2] * best_s) - 1))
+            if abs(v / (ln * best_s) - 1) <= 0.015:
+                length = ln
+                confidence = 0.9 if (dh.get("room") == label and dh.get("axis") == ax) else 0.75
+        elif v:
+            r = by_label.get(dh.get("room") or "")
+            if r and dh.get("axis") in ("x", "y"):
+                x0, y0, x1, y1 = r["rect"]
+                length = (x1 - x0) if dh["axis"] == "x" else (y1 - y0)
+                confidence = 0.5
+        dims.append({"text": str(dh.get("text", ""))[:40], "valueM": v, "lengthUnits": length, "confidence": confidence})
     oy, ox = np.where(closed)
     outline = [ox.min() * inv, (h - oy.max() - 1) * inv, (ox.max() + 1) * inv, (h - oy.min()) * inv]
     for r in rooms:
         r.pop("_k", None)
     return {"sourceKind": "raster", "drawingUnit": "px", "metresPerUnit": None, "storeys": [{"name": "Plan", "rooms": rooms, "openings": openings, "outline": outline}], "dimensions": dims, "issues": issues}
+
+
+SCALE_NOTE_RE = re.compile(r"(?:scale|sc\.?)\s*[:=]?\s*1\s*[:/]\s*(\d{1,5})\b", re.I)
+PT_M = 0.0254 / 72  # metres of paper per PDF point
+
+
+def ingest_pdf(path: str, hints: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Vector PDF plan (first page): the thickest strokes are walls, text gives room labels,
+    dimension strings and a 'SCALE 1:N' note. A page that is only an image (a scan) is handed to
+    the raster path: the image is extracted and returned for the vision reading."""
+    from pdfminer.high_level import extract_pages
+    from pdfminer.layout import LTCurve, LTFigure, LTImage, LTLine, LTRect, LTTextContainer, LTTextLine
+
+    page = next(iter(extract_pages(path, maxpages=1)), None)
+    if page is None:
+        raise ValueError("the PDF has no pages")
+    strokes: list[tuple[float, list[tuple[float, float]]]] = []
+    curves: list[tuple[float, list[tuple[float, float]]]] = []
+    texts: list[dict[str, Any]] = []
+    images: list[Any] = []
+
+    def walk(o: Any) -> None:
+        if isinstance(o, LTImage):
+            images.append(o)
+        elif isinstance(o, (LTLine, LTRect, LTCurve)) and getattr(o, "stroke", True):
+            pts = [(float(x), float(y)) for x, y in o.pts]
+            path = getattr(o, "original_path", None) or []
+            if not isinstance(o, (LTLine, LTRect)) and any(seg and seg[0] == "c" for seg in path):
+                # A Bézier stroke (a door swing): keep its on-curve end points only.
+                curves.append((float(o.linewidth or 0), [pts[0], pts[-1]]))
+                return
+            if isinstance(o, LTRect):
+                x0, y0, x1, y1 = o.bbox
+                pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+            strokes.append((float(o.linewidth or 0), pts))
+        if isinstance(o, LTTextLine):
+            t = o.get_text().strip()
+            if t:
+                x0, y0, x1, y1 = o.bbox
+                texts.append({"text": t[:80], "x": (x0 + x1) / 2, "y": (y0 + y1) / 2})
+            return
+        if isinstance(o, (LTTextContainer, LTFigure)) or hasattr(o, "__iter__"):
+            try:
+                for ch in o:
+                    walk(ch)
+            except TypeError:
+                pass
+
+    walk(page)
+    segs_all = [(w, a, b) for w, pts in strokes for a, b in zip(pts, pts[1:]) if a != b]
+    if len(segs_all) < 8 and images:
+        img = max(images, key=lambda i: i.width * i.height)
+        return {"raster": _extract_image(img)}
+    if not segs_all:
+        raise ValueError("the PDF page has neither line work nor an image")
+    wmax = max(w for w, _, _ in segs_all)
+    walls = [(a, b) for w, a, b in segs_all if w >= 0.7 * wmax]
+    thin = [(a, b) for w, a, b in segs_all if w < 0.7 * wmax]
+    issues: list[str] = []
+    note = None
+    for t in texts:
+        m = SCALE_NOTE_RE.search(t["text"])
+        if m:
+            n = int(m.group(1))
+            note = {"text": t["text"], "metresPerUnit": PT_M * n}
+    labels = [t for t in texts if dimension_value_m(t["text"]) is None and not SCALE_NOTE_RE.search(t["text"]) and not re.search(r"dimension|drawn|title|sheet|date|rev\b|mm\b", t["text"], re.I)]
+    dims = []
+    for t in texts:
+        v = dimension_value_m(t["text"])
+        if v is None:
+            continue
+        pt = Point(t["x"], t["y"])
+        best = _dimension_line(thin or walls, pt)
+        length = math.dist(*best) if best is not None else None
+        dims.append({"text": t["text"], "valueM": v, "lengthUnits": length, "confidence": 0.9 if length else 0.3})
+    rooms, outline = _rooms(walls, labels, issues)
+    openings = _pdf_openings(walls, thin, curves, rooms, outline)
+    plan: dict[str, Any] = {
+        "sourceKind": "pdf",
+        "drawingUnit": "pt",
+        "metresPerUnit": None,
+        "storeys": [{"name": "Plan", "rooms": rooms, "openings": openings, "outline": outline}],
+        "dimensions": dims,
+        "issues": issues,
+    }
+    if note:
+        plan["scaleNote"] = note
+    return plan
+
+
+def _pdf_openings(walls, thin, curves, rooms, outline) -> list[dict[str, Any]]:
+    """Doors: a leaf line sharing an end with a swing arc — hinge and closing point give the
+    opening. Windows: pairs of short parallel lines inside the wall thickness (glazing)."""
+    if not outline or not rooms:
+        return []
+    from shapely.geometry import box as sbox
+
+    body = sbox(*outline).difference(unary_union([sbox(*r["rect"]) for r in rooms]))
+    out: list[dict[str, Any]] = []
+    used: set[int] = set()
+    for _, (p0, p1) in curves:
+        for i, (a, b) in enumerate(thin):
+            for tip, hinge in ((a, b), (b, a)):
+                for near, far in ((p0, p1), (p1, p0)):
+                    if math.dist(tip, near) < 0.6 and i not in used:
+                        closing = far
+                        w = math.dist(hinge, closing)
+                        if w > 0 and abs(math.dist(hinge, tip) - w) < 0.05 * w:
+                            used.add(i)
+                            out.append({"kind": "door", "x": (hinge[0] + closing[0]) / 2, "y": (hinge[1] + closing[1]) / 2, "width": w, "confidence": 0.9})
+    glazing = [(i, a, b) for i, (a, b) in enumerate(thin) if i not in used and body.buffer(0.2).contains(LineString([a, b]))]
+    paired: set[int] = set()
+    for i, a, b in glazing:
+        if i in paired:
+            continue
+        ln = math.dist(a, b)
+        mi = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        for j, c, d in glazing:
+            if j == i or j in paired:
+                continue
+            mj = ((c[0] + d[0]) / 2, (c[1] + d[1]) / 2)
+            parallel = abs((b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0])) < 1e-3 * ln * ln
+            if parallel and abs(math.dist(c, d) - ln) < 0.02 * ln and math.dist(mi, mj) < 0.3 * ln:
+                paired |= {i, j}
+                out.append({"kind": "window", "x": (mi[0] + mj[0]) / 2, "y": (mi[1] + mj[1]) / 2, "width": ln, "confidence": 0.85})
+                break
+    return out
+
+
+def _extract_image(img: Any) -> dict[str, Any]:
+    """The bytes of a PDF image XObject as a PNG or JPEG the raster path can read."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    stream = img.stream
+    filters = stream.get_filters()
+    names = [str(getattr(f[0], "name", f[0])).lstrip("/") for f in filters]
+    if names and names[-1] == "DCTDecode":
+        raw = stream.get_rawdata()
+        return {"mediaType": "image/jpeg", "data": base64.b64encode(raw).decode()}
+    data = stream.get_data()
+    bits = stream.get("BitsPerComponent", 8)
+    cs = str(stream.get("ColorSpace", "/DeviceGray"))
+    mode = "L" if "Gray" in cs else "RGB"
+    if bits != 8:
+        raise ValueError("only 8-bit images are read from PDFs")
+    im = Image.frombytes(mode, (int(img.srcsize[0]), int(img.srcsize[1])), data)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return {"mediaType": "image/png", "data": base64.b64encode(buf.getvalue()).decode()}

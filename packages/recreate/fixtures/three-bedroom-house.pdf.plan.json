@@ -1,0 +1,333 @@
+{
+ "sourceKind": "pdf",
+ "drawingUnit": "pt",
+ "metresPerUnit": null,
+ "storeys": [
+  {
+   "name": "Plan",
+   "rooms": [
+    {
+     "label": "Bedroom 3",
+     "rect": [
+      66.52,
+      377.417,
+      163.748,
+      485.984
+     ],
+     "area": 10555.752276,
+     "rectangularity": 1,
+     "confidence": 1
+    },
+    {
+     "label": "Bathroom",
+     "rect": [
+      166.866,
+      377.417,
+      231.78,
+      485.984
+     ],
+     "area": 7047.518237999999,
+     "rectangularity": 1,
+     "confidence": 1
+    },
+    {
+     "label": "Bedroom 1",
+     "rect": [
+      234.898,
+      377.417,
+      356.504,
+      485.984
+     ],
+     "area": 13202.398602000003,
+     "rectangularity": 1,
+     "confidence": 1
+    },
+    {
+     "label": "Bedroom 2",
+     "rect": [
+      359.622,
+      377.417,
+      496.535,
+      485.984
+     ],
+     "area": 14864.233671000002,
+     "rectangularity": 1,
+     "confidence": 1
+    },
+    {
+     "label": "Hall",
+     "rect": [
+      66.52,
+      334.898,
+      496.535,
+      374.299
+     ],
+     "area": 16943.02101499998,
+     "rectangularity": 1,
+     "confidence": 1
+    },
+    {
+     "label": "Double garage",
+     "rect": [
+      66.52,
+      166.52,
+      243.118,
+      331.78
+     ],
+     "area": 29184.585479999994,
+     "rectangularity": 1,
+     "confidence": 1
+    },
+    {
+     "label": "Living room",
+     "rect": [
+      246.236,
+      166.52,
+      384.85,
+      331.78
+     ],
+     "area": 22907.34964,
+     "rectangularity": 1,
+     "confidence": 1
+    },
+    {
+     "label": "Kitchen and dining",
+     "rect": [
+      387.969,
+      166.52,
+      496.535,
+      331.78
+     ],
+     "area": 17941.61716,
+     "rectangularity": 1,
+     "confidence": 1
+    }
+   ],
+   "openings": [
+    {
+     "kind": "door",
+     "x": 153.9685,
+     "y": 166.52,
+     "width": 136.063,
+     "confidence": 0.9
+    },
+    {
+     "kind": "door",
+     "x": 496.535,
+     "y": 354.5985,
+     "width": 28.34699999999998,
+     "confidence": 0.9
+    },
+    {
+     "kind": "door",
+     "x": 91.89,
+     "y": 334.898,
+     "width": 23.244,
+     "confidence": 0.9
+    },
+    {
+     "kind": "door",
+     "x": 314.126,
+     "y": 334.898,
+     "width": 25.512,
+     "confidence": 0.9
+    },
+    {
+     "kind": "door",
+     "x": 441.68499999999995,
+     "y": 334.898,
+     "width": 25.512,
+     "confidence": 0.9
+    },
+    {
+     "kind": "door",
+     "x": 114.567,
+     "y": 377.417,
+     "width": 23.244,
+     "confidence": 0.9
+    },
+    {
+     "kind": "door",
+     "x": 198.756,
+     "y": 377.417,
+     "width": 21.543999999999983,
+     "confidence": 0.9
+    },
+    {
+     "kind": "door",
+     "x": 264.803,
+     "y": 377.417,
+     "width": 23.244,
+     "confidence": 0.9
+    },
+    {
+     "kind": "door",
+     "x": 389.528,
+     "y": 377.417,
+     "width": 23.24399999999997,
+     "confidence": 0.9
+    },
+    {
+     "kind": "window",
+     "x": 315.5435,
+     "y": 163.26,
+     "width": 68.031,
+     "confidence": 0.85
+    },
+    {
+     "kind": "window",
+     "x": 443.10249999999996,
+     "y": 163.26,
+     "width": 51.02299999999997,
+     "confidence": 0.85
+    },
+    {
+     "kind": "window",
+     "x": 63.26,
+     "y": 431.134,
+     "width": 42.51999999999998,
+     "confidence": 0.85
+    },
+    {
+     "kind": "window",
+     "x": 199.3225,
+     "y": 489.244,
+     "width": 22.676999999999992,
+     "confidence": 0.85
+    },
+    {
+     "kind": "window",
+     "x": 295.701,
+     "y": 489.244,
+     "width": 45.353999999999985,
+     "confidence": 0.85
+    },
+    {
+     "kind": "window",
+     "x": 428.929,
+     "y": 489.244,
+     "width": 45.353999999999985,
+     "confidence": 0.85
+    },
+    {
+     "kind": "window",
+     "x": 499.79499999999996,
+     "y": 426.882,
+     "width": 34.01599999999996,
+     "confidence": 0.85
+    }
+   ],
+   "outline": [
+    60,
+    160,
+    503.055,
+    492.504
+   ]
+  }
+ ],
+ "dimensions": [
+  {
+   "text": "3830",
+   "valueM": 3.83,
+   "lengthUnits": 108.56700000000001,
+   "confidence": 0.9
+  },
+  {
+   "text": "3830",
+   "valueM": 3.83,
+   "lengthUnits": 108.56700000000001,
+   "confidence": 0.9
+  },
+  {
+   "text": "3830",
+   "valueM": 3.83,
+   "lengthUnits": 108.56700000000001,
+   "confidence": 0.9
+  },
+  {
+   "text": "3830",
+   "valueM": 3.83,
+   "lengthUnits": 108.56700000000001,
+   "confidence": 0.9
+  },
+  {
+   "text": "3430",
+   "valueM": 3.43,
+   "lengthUnits": 97.228,
+   "confidence": 0.9
+  },
+  {
+   "text": "2290",
+   "valueM": 2.29,
+   "lengthUnits": 64.91399999999999,
+   "confidence": 0.9
+  },
+  {
+   "text": "4290",
+   "valueM": 4.29,
+   "lengthUnits": 121.60600000000002,
+   "confidence": 0.9
+  },
+  {
+   "text": "4830",
+   "valueM": 4.83,
+   "lengthUnits": 136.913,
+   "confidence": 0.9
+  },
+  {
+   "text": "1390",
+   "valueM": 1.39,
+   "lengthUnits": 39.400999999999954,
+   "confidence": 0.9
+  },
+  {
+   "text": "15170",
+   "valueM": 15.17,
+   "lengthUnits": 430.01500000000004,
+   "confidence": 0.9
+  },
+  {
+   "text": "5830",
+   "valueM": 5.83,
+   "lengthUnits": 165.25999999999996,
+   "confidence": 0.9
+  },
+  {
+   "text": "5830",
+   "valueM": 5.83,
+   "lengthUnits": 165.25999999999996,
+   "confidence": 0.9
+  },
+  {
+   "text": "5830",
+   "valueM": 5.83,
+   "lengthUnits": 165.25999999999996,
+   "confidence": 0.9
+  },
+  {
+   "text": "6230",
+   "valueM": 6.23,
+   "lengthUnits": 176.598,
+   "confidence": 0.9
+  },
+  {
+   "text": "4890",
+   "valueM": 4.89,
+   "lengthUnits": 138.61400000000003,
+   "confidence": 0.9
+  },
+  {
+   "text": "3830",
+   "valueM": 3.83,
+   "lengthUnits": 108.56600000000003,
+   "confidence": 0.9
+  }
+ ],
+ "issues": [
+  "label 'Three-bedroom house with double garage' is not inside any enclosed area"
+ ],
+ "scaleNote": {
+  "text": "SCALE 1:100",
+  "metresPerUnit": 0.035277777777777776
+ }
+}

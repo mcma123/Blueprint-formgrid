@@ -114,3 +114,43 @@ def test_raster_geometry_from_pixels(tmp_path: Path, fixture: str) -> None:
     assert len(plan["storeys"][0]["openings"]) == len(b.storeys[0].openings)
     ratios = [d["valueM"] / d["lengthUnits"] for d in plan["dimensions"] if d["lengthUnits"]]
     assert ratios and max(abs(x * 50 - 1) for x in ratios) < 0.03
+
+
+def test_vector_pdf_plan_with_title_block_scale(tmp_path: Path) -> None:
+    from formgrid_bim.plan_render import render_pdf
+
+    b = parse(json.loads((FIX / "three-bedroom-house.json").read_text(encoding="utf-8")))
+    render_pdf(b, str(tmp_path / "p.pdf"), scale=100)
+    r = ingest(str(tmp_path / "p.pdf"), "pdf")
+    assert r["ok"], r
+    plan = r["plan"]
+    assert plan["scaleNote"]["text"] == "SCALE 1:100"
+    mpu = plan["scaleNote"]["metresPerUnit"]
+    rooms = {x["label"]: x for x in plan["storeys"][0]["rooms"]}
+    expected = net_rects(b)
+    assert set(rooms) == set(expected), plan["issues"]
+    for name, (x0, y0, x1, y1) in expected.items():
+        rx0, ry0, rx1, ry1 = rooms[name]["rect"]
+        assert (rx1 - rx0) * mpu == pytest.approx(x1 - x0, abs=0.002)
+        assert (ry1 - ry0) * mpu == pytest.approx(y1 - y0, abs=0.002)
+    ratios = [d["valueM"] / d["lengthUnits"] for d in plan["dimensions"] if d["lengthUnits"]]
+    assert ratios and all(abs(x / mpu - 1) < 0.01 for x in ratios)
+    ops = plan["storeys"][0]["openings"]
+    assert sorted(o["kind"] for o in ops) == sorted(o.kind for o in b.storeys[0].openings)
+    assert sorted(round(o["width"] * mpu * 1000) for o in ops) == sorted(round(o.width * 1000) for o in b.storeys[0].openings)
+
+
+def test_scanned_pdf_hands_the_image_to_the_raster_path(tmp_path: Path) -> None:
+    import base64
+
+    from formgrid_bim.plan_render import render_scanned_pdf
+
+    b = parse(json.loads((FIX / "single-storey-openings.json").read_text(encoding="utf-8")))
+    truth = render_scanned_pdf(b, str(tmp_path / "s.pdf"))
+    r = ingest(str(tmp_path / "s.pdf"), "pdf")
+    assert r["ok"] and "raster" in r and r["raster"]["mediaType"] == "image/jpeg"
+    (tmp_path / "page.jpg").write_bytes(base64.b64decode(r["raster"]["data"]))
+    hints = {"labels": truth["labels"], "dimensions": truth["dimensions"], "openings": []}
+    r2 = ingest(str(tmp_path / "page.jpg"), "jpg", hints)
+    assert r2["ok"]
+    assert {x["label"] for x in r2["plan"]["storeys"][0]["rooms"]} == {"Studio", "Shower room"}

@@ -1,0 +1,49 @@
+{
+ "kind": "part",
+ "sourceKind": "dxf",
+ "shape": "shaft",
+ "measured": {
+  "steps": [
+   {
+    "diameter": 15.0,
+    "length": 20.0
+   },
+   {
+    "diameter": 10.0,
+    "length": 25.0
+   }
+  ]
+ },
+ "views": {
+  "front": [
+   175.75,
+   172.75,
+   190.75,
+   217.75
+  ],
+  "top": [
+   175.75,
+   49.25,
+   190.75,
+   64.25
+  ],
+  "side": [
+   60.25,
+   172.75,
+   75.25,
+   217.75
+  ]
+ },
+ "values": [
+  30.0,
+  40.0,
+  20.0,
+  50.0
+ ],
+ "scale": {
+  "paperPerMm": 0.5,
+  "method": "dimension",
+  "evidence": "dimension values explain 4 of 5 measured lengths at 0.5 paper mm per mm"
+ },
+ "issues": []
+}

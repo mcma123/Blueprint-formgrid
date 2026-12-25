@@ -1,36 +1,46 @@
 {
-  "sourceKind": "svg",
-  "drawingUnit": "px",
-  "metresPerUnit": null,
-  "storeys": [
+ "sourceKind": "svg",
+ "drawingUnit": "px",
+ "metresPerUnit": null,
+ "storeys": [
+  {
+   "name": "Plan",
+   "rooms": [
     {
-      "name": "Plan",
-      "rooms": [
-        {
-          "label": "Room",
-          "rect": [68, -220, 260, -68],
-          "area": 29184,
-          "rectangularity": 1,
-          "confidence": 1
-        }
-      ],
-      "openings": [],
-      "outline": [60, -228, 268, -60]
+     "label": "Room",
+     "rect": [
+      68,
+      -220,
+      260,
+      -68
+     ],
+     "area": 29184,
+     "rectangularity": 1,
+     "confidence": 1
     }
-  ],
-  "dimensions": [
-    {
-      "text": "4800",
-      "valueM": 4.8,
-      "lengthUnits": 192,
-      "confidence": 0.9
-    },
-    {
-      "text": "3800",
-      "valueM": 3.8,
-      "lengthUnits": 152,
-      "confidence": 0.9
-    }
-  ],
-  "issues": []
+   ],
+   "openings": [],
+   "outline": [
+    60,
+    -228,
+    268,
+    -60
+   ]
+  }
+ ],
+ "dimensions": [
+  {
+   "text": "4800",
+   "valueM": 4.8,
+   "lengthUnits": 192,
+   "confidence": 0.9
+  },
+  {
+   "text": "3800",
+   "valueM": 3.8,
+   "lengthUnits": 152,
+   "confidence": 0.9
+  }
+ ],
+ "issues": []
 }

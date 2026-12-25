@@ -15,6 +15,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { api } from "../../convex/_generated/api";
@@ -44,12 +45,18 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // ---------- data: a test account with two revisions ----------
 const client = new ConvexHttpClient(convexUrl);
 const suffix = randomBytes(4).toString("hex");
-const signUp = await client.mutation(api.auth.signUpWithUsernamePassword, {
-  username: `ui_check_${suffix}`,
-  password: randomBytes(18).toString("base64url"),
-});
+const uiUser = { username: `ui_check_${suffix}`, password: randomBytes(18).toString("base64url") };
+const signUp = await client.mutation(api.auth.signUpWithUsernamePassword, uiUser);
 if (signUp.status !== "complete") throw new Error(`sign-up failed: ${JSON.stringify(signUp)}`);
 client.setAuth(signUp.tokens.accessToken);
+/** The run is long: the script's own API client signs in again before later sections. */
+async function refreshClient() {
+  const r = await new ConvexHttpClient(convexUrl).mutation(
+    api.auth.signInWithUsernamePassword,
+    uiUser,
+  );
+  if (r.status === "complete") client.setAuth(r.tokens.accessToken);
+}
 
 const projectId = await client.mutation(api.projects.create, {
   name: `UI check enclosure ${suffix}`,
@@ -700,8 +707,62 @@ async function collabChecks() {
   } else check("operator account exists (run pnpm smoke:collab first)", false);
 }
 
+/** Phase 7: a part drawing — rendered, read by the model, recreated by the CAD engine. */
+async function trainPartChecks() {
+  if (process.env.SKIP_AI === "1") return;
+  await refreshClient();
+  const { projectId: pp } = await client.mutation(api.train.start, {
+    fileName: "plate.dxf",
+    rightsConfirmed: true,
+    discipline: "part",
+  });
+  const bytes = gunzipSync(readFileSync("packages/recreate/fixtures/parts/plate.dxf.gz"));
+  const up = await client.action(api.artifacts.requestAttachmentUpload, {
+    projectId: pp,
+    fileName: "plate.dxf",
+    mimeType: "image/vnd.dxf",
+    bytes: bytes.length,
+  });
+  await fetch(up.uploadUrl, {
+    method: "PUT",
+    headers: { "content-type": "image/vnd.dxf" },
+    body: bytes,
+  });
+  await client.action(api.artifacts.confirmAttachment, {
+    artifactId: up.artifactId as Id<"artifacts">,
+  });
+  await client.mutation(api.train.attach, {
+    projectId: pp,
+    artifactId: up.artifactId as Id<"artifacts">,
+  });
+  for (let i = 0; i < 180; i++) {
+    const g = await client.query(api.train.get, { projectId: pp });
+    if (g?.status === "extracted" || g?.status === "failed") break;
+    await sleep(1000);
+  }
+  await cdp("Page.navigate", { url: `${webUrl}/app/train/${pp}` });
+  check(
+    "a part drawing shows the rendered sheet and the recognised plate",
+    await waitFor(
+      `document.querySelector('img[alt="Part drawing"]')?.complete && /plate/.test(document.querySelector('[data-testid=part-shape]')?.innerText ?? '')`,
+      30000,
+    ),
+  );
+  await clickButton("Confirm scale and recreate");
+  check(
+    "the recreated part is compared with the engine-measured size",
+    await waitFor(
+      `/largest size deviation 0\\.000/.test(document.querySelector('[data-testid=accuracy]')?.innerText ?? '')`,
+      180000,
+    ),
+  );
+  await sleep(800);
+  await shot("54-train-part");
+}
+
 /** Phase 7: Train mode — an SVG plan uploaded, read by the worker, recreated, then confirmed in the UI. */
 async function trainChecks() {
+  await refreshClient();
   const { projectId: tp } = await client.mutation(api.train.start, {
     fileName: "studio.svg",
     rightsConfirmed: true,
@@ -734,7 +795,7 @@ async function trainChecks() {
   check(
     "Train recreation shows the source drawing with the rooms read from it",
     await waitFor(
-      `document.querySelector('img[alt="Source drawing"]') && document.querySelectorAll('svg[aria-label^="Overlay"] rect').length >= 2 && /from dimension strings/.test(document.body.innerText)`,
+      `document.querySelector('img[alt="Source drawing"]') && document.querySelectorAll('svg[aria-label^="Overlay"] rect').length >= 2 && /from dimension (strings|values)/.test(document.body.innerText)`,
       30000,
     ),
   );
@@ -883,6 +944,7 @@ try {
   await buildingChecks();
   await assemblyChecks();
   await trainChecks();
+  await trainPartChecks();
   await collabChecks();
 
   check("no uncaught page exceptions", errors.length === 0, errors.slice(0, 3).join(" | "));

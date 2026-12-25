@@ -9,6 +9,7 @@ import {
   locatePython,
   runBimBuild,
   runIngest,
+  runRenderDrawing,
   type BimFile,
   type BimReport,
 } from "@formgrid/bim-adapter";
@@ -238,21 +239,65 @@ export class BimWorker {
           `the drawing could not be downloaded (HTTP ${res.status})`,
         );
       const bytes = new Uint8Array(await res.arrayBuffer());
-      const plan = await runIngest({
+      const done = (extra: {
+        plan?: unknown;
+        raster?: { storageKey: string; kind: "png" | "jpg" };
+        render?: { storageKey: string };
+      }) =>
+        this.client.mutation(api.train.completeJob, {
+          secret: this.cfg.workerSecret,
+          workerId: this.cfg.workerId,
+          jobId: job.jobId,
+          ...extra,
+        });
+      const store = async (name: string, mime: string, body: Uint8Array) => {
+        if (!job.projectId)
+          throw new BimError("SPEC_INVALID", "this drawing has no project to store an image in");
+        const key = jobOutputKey(job.projectId, `train-${job.jobId}`, name);
+        const put = await this.signer.sign({
+          key,
+          method: "PUT",
+          expiresInSeconds: 300,
+          contentType: mime,
+          maxBytes: body.byteLength,
+        });
+        const up = await fetch(put, { method: "PUT", headers: { "content-type": mime }, body: Buffer.from(body) });
+        if (!up.ok) throw new Error(`upload of ${name} failed: HTTP ${up.status}`);
+        return key;
+      };
+      if (job.stage === "render") {
+        // Part drawings: a raster of the sheet (outlined text included) for the vision reader.
+        const r = await runRenderDrawing({
+          workRoot: this.cfg.workRoot,
+          jobDir,
+          bytes,
+          ...(this.python ? { python: this.python } : {}),
+          timeoutMs: this.cfg.timeoutMs,
+        });
+        await done({ render: { storageKey: await store("render.png", "image/png", r.png) } });
+        log.info("drawing rendered for reading", { width: r.width, height: r.height });
+        return;
+      }
+      const result = await runIngest({
         workRoot: this.cfg.workRoot,
         jobDir,
         bytes,
         kind: job.kind,
+        mode: job.mode,
         ...(job.hints ? { hints: job.hints } : {}),
         ...(this.python ? { python: this.python } : {}),
         timeoutMs: this.cfg.timeoutMs,
       });
-      await this.client.mutation(api.train.completeJob, {
-        secret: this.cfg.workerSecret,
-        workerId: this.cfg.workerId,
-        jobId: job.jobId,
-        plan,
-      });
+      if (result.raster) {
+        // A scanned PDF: its page image goes to the vision path.
+        const jpg = result.raster.mediaType === "image/jpeg";
+        const img = Uint8Array.from(atob(result.raster.data), (ch) => ch.charCodeAt(0));
+        const key = await store(jpg ? "page.jpg" : "page.png", result.raster.mediaType, img);
+        await done({ raster: { storageKey: key, kind: jpg ? "jpg" : "png" } });
+        log.info("scanned page extracted");
+        return;
+      }
+      await done({ plan: result.plan });
       log.info("drawing read");
     } catch (e) {
       const code = e instanceof BimError ? e.code : "ENGINE_ERROR";

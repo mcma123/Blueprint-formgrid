@@ -469,16 +469,21 @@ export async function runLayoutOptimisation(req: {
   return parsed.data;
 }
 
-/** Train mode (Phase 7): read a drawing (DXF, SVG, IFC; PNG/JPEG with vision hints) into an extracted plan. */
+/**
+ * Train mode (Phase 7): read a drawing (DXF, SVG, IFC, PDF; PNG/JPEG with vision hints) into an
+ * extracted plan, or for a part drawing (`mode: "part"`) an extracted part. A scanned PDF yields
+ * `raster` (its page image) for the vision path instead.
+ */
 export async function runIngest(req: {
   workRoot: string;
   jobDir: string;
   bytes: Uint8Array;
-  kind: "dxf" | "svg" | "ifc" | "png" | "jpg";
+  kind: "dxf" | "svg" | "ifc" | "png" | "jpg" | "pdf";
+  mode?: "plan" | "part";
   hints?: unknown;
   timeoutMs?: number;
   python?: string;
-}): Promise<unknown> {
+}): Promise<{ plan?: unknown; raster?: { mediaType: string; data: string } }> {
   const root = resolve(req.workRoot);
   const dir = resolve(req.jobDir);
   if (!(dir + sep).startsWith(root + sep) || dir === root)
@@ -487,7 +492,10 @@ export async function runIngest(req: {
   const file = `source.${req.kind}`;
   await writeFile(join(dir, file), req.bytes);
   const inputs = [file];
-  const args: (string | { file: string })[] = ["ingest", "--file", { file }, "--kind", req.kind];
+  const part = req.mode === "part";
+  const args: (string | { file: string })[] = part
+    ? ["ingest-part", "--file", { file }]
+    : ["ingest", "--file", { file }, "--kind", req.kind];
   if (req.hints !== undefined) {
     await writeFile(join(dir, "hints.json"), JSON.stringify(req.hints), "utf8");
     inputs.push("hints.json");
@@ -499,13 +507,53 @@ export async function runIngest(req: {
   const raw = lastJson(r.stdout) as {
     ok?: boolean;
     plan?: unknown;
-    error?: { code?: string; message?: string };
+    raster?: { mediaType: string; data: string };
+    error?: { message?: string };
   } | null;
-  if (raw?.ok === true) return raw.plan;
+  if (raw?.ok === true) return raw.raster ? { raster: raw.raster } : { plan: raw.plan };
   if (raw && raw.ok === false)
     throw new BimError("SPEC_INVALID", raw.error?.message ?? "the drawing could not be read");
   throw new BimError(
     "BAD_OUTPUT",
     `ingest gave no result (exit ${r.code}): ${(r.stderr || r.stdout).slice(-400)}`,
   );
+}
+
+/** Train mode: rasterise a DXF drawing (outlined text included) so a vision model can read it. */
+export async function runRenderDrawing(req: {
+  workRoot: string;
+  jobDir: string;
+  bytes: Uint8Array;
+  timeoutMs?: number;
+  python?: string;
+}): Promise<{ png: Uint8Array; width: number; height: number }> {
+  const root = resolve(req.workRoot);
+  const dir = resolve(req.jobDir);
+  if (!(dir + sep).startsWith(root + sep) || dir === root)
+    throw new BimError("PATH_OUTSIDE_WORKROOT", "the job directory must be inside the work root");
+  await mkdir(join(dir, "out"), { recursive: true });
+  await writeFile(join(dir, "source.dxf"), req.bytes);
+  const r = await run(
+    req.python ?? locatePython(),
+    ["render-drawing", "--file", { file: "source.dxf" }, "--out", { file: "out/render.png" }],
+    dir,
+    req.timeoutMs ?? 180_000,
+    { inputs: ["source.dxf"], outputDir: "out" },
+  );
+  const raw = lastJson(r.stdout) as {
+    ok?: boolean;
+    width?: number;
+    height?: number;
+    error?: { message?: string };
+  } | null;
+  if (!raw?.ok)
+    throw new BimError(
+      raw ? "SPEC_INVALID" : "BAD_OUTPUT",
+      raw?.error?.message ?? `render gave no result (exit ${r.code})`,
+    );
+  return {
+    png: new Uint8Array(await readFile(join(dir, "out", "render.png"))),
+    width: raw.width ?? 0,
+    height: raw.height ?? 0,
+  };
 }

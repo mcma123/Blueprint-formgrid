@@ -17,8 +17,21 @@ Status: accepted (2026-12-25)
    - Raster (PNG/JPEG): the vision model (the configured model, or `TRAIN_VISION_MODEL`)
      only _reads_ labels, dimension strings and openings; geometry is measured from the pixels
      (thick wall lines, direction-aware gap bridging, enclosed regions); door/window kind comes
-     from pixel evidence first. Vector PDF is not read yet.
-4. **Scale** comes from the drawing's units, else from dimension strings that agree within 2 %;
+     from pixel evidence first. A floor-plan reading with no dimension string is read once more.
+   - PDF (pdfminer.six): vector pages — the thickest strokes are walls, text gives labels,
+     dimension strings and a "SCALE 1:N" note; doors from a leaf line plus swing arc, windows
+     from glazing pairs inside the wall thickness. A page that is only an image is extracted
+     and goes through the raster path.
+   - Part drawings (DXF, 7.2.5): visible/hidden layers clustered into views (frame and
+     cutting-plane marks dropped); front/top/side found by alignment and a consistent depth;
+     shape from the views (box, plate with a centred 4-hole pattern, cylinder, tube, stepped
+     shaft). The sheet is rendered to PNG and the vision model reads the drawn numbers; the
+     scale is the factor that explains the most distinct measured lengths, a written scale
+     winning when it explains at least two. Built by the CAD engine; accuracy = drawing sizes
+     vs the engine-measured bounding box.
+4. **Scale** comes from the drawing's units, a written title-block scale (checked against the
+   dimension strings), or dimension strings that agree within 2 % (for scans, matched to the
+   measured room extents rather than trusting the model's room/axis pairing);
    a dimension-derived scale must be confirmed (or overridden) by the user before building.
 5. **Mapping** to a building specification: rooms expanded to wall centre lines by half the
    measured wall gaps (exterior thickness from the outline), shared lines snapped, openings onto

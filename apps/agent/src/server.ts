@@ -8,7 +8,7 @@ import {
 import { runDesignTurn, type DraftGenerator } from "./designAgent.js";
 import { runExplain, type ExplanationGenerator } from "./explainAgent.js";
 import { runArchitectTurn, type BuildingDraftGenerator } from "./architectAgent.js";
-import type { PlanReader } from "./planReader.js";
+import type { DrawingReader, PlanReader } from "./planReader.js";
 
 export interface AgentServerOptions {
   secret: string;
@@ -20,6 +20,8 @@ export interface AgentServerOptions {
   architect?: BuildingDraftGenerator | null;
   /** Train mode plan reader (vision); null when no model is configured. */
   readPlan?: PlanReader | null;
+  /** Train mode part-drawing reader (vision); null when no model is configured. */
+  readDrawing?: DrawingReader | null;
   model?: string;
   notConfiguredReason: string;
   /** Structured request log (5.5.1); silent by default in tests. */
@@ -86,7 +88,14 @@ export function createAgentServer(opts: AgentServerOptions): Server {
       return;
     }
     if (req.url === "/v1/read-plan") {
-      const b = body as { data?: unknown; mediaType?: unknown; width?: unknown; height?: unknown };
+      const b = body as {
+        data?: unknown;
+        mediaType?: unknown;
+        width?: unknown;
+        height?: unknown;
+        mode?: unknown;
+      };
+      const part = b.mode === "part";
       const ok =
         typeof b.data === "string" &&
         /^[A-Za-z0-9+/=]+$/.test(b.data.slice(0, 200)) &&
@@ -104,7 +113,7 @@ export function createAgentServer(opts: AgentServerOptions): Server {
         });
         return;
       }
-      if (!opts.readPlan) {
+      if (part ? !opts.readDrawing : !opts.readPlan) {
         reply(200, {
           kind: "error",
           code: "MODEL_NOT_CONFIGURED",
@@ -113,12 +122,13 @@ export function createAgentServer(opts: AgentServerOptions): Server {
         return;
       }
       try {
-        const reading = await opts.readPlan({
+        const img = {
           data: b.data as string,
           mediaType: b.mediaType as "image/png" | "image/jpeg",
           width: b.width as number,
           height: b.height as number,
-        });
+        };
+        const reading = part ? await opts.readDrawing!(img) : await opts.readPlan!(img);
         reply(200, { kind: "reading", reading });
       } catch (e) {
         reply(200, {

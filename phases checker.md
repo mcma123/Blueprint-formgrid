@@ -27,7 +27,7 @@
 | 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Exit gate complete. Open: sweep (4.2.5), DXF import + studio import action (4.9.1); blocked: Apify (4.5.3), live Neo4j (4.8.4–5) |
 | 5 | Collaboration & commercial readiness | In progress | 2026-12-25 | | Exit gate complete. Open: community gallery/remix (5.2.4), billing (5.4.1) and pricing page (5.4.4) — no plans decided |
 | 6 | Deployment & operations hardening | In progress | 2026-12-25 | | Prepared and verified natively on Linux (all smokes, 40-job load test, restore drill). Open: Docker builds and the VPS exit gate (no Docker here; deploy not yet authorised) |
-| 7 | Train mode: learn from existing blueprints | In progress | 2026-12-25 | | Exit gate complete (synthetic scans). Open: PDF ingest (7.1.1–2), mechanical drawings (7.2.5) |
+| 7 | Train mode: learn from existing blueprints | Complete | 2026-12-25 | | All items and exit gate ticked (synthetic/engine-made drawings; add real drawings to the held-out set) |
 | X | Cross-cutting (security, testing, docs) | Ongoing | | | |
 
 ---
@@ -767,10 +767,10 @@
 > Ground rules: an ingested drawing is untrusted input; a recreation is a draft until the user confirms it; dimensions come from the drawing's own scale and dimension text, checked by geometry, never from an image generator. "Training" means a curated, verified example set the agents retrieve from and are evaluated against; fine-tuning a model is a separate, optional decision.
 
 ### 7.1 Ingestion
-- [ ] 7.1.1 Upload in Train mode: PDF, PNG/JPG scans, SVG, DXF, IFC (type-sniffed, size-limited, sandboxed)
-  > PARTIAL: Train upload for DXF, SVG, IFC, PNG, JPEG (content-sniffed, 25 MB upload / 50 MB ingest / 25 MP limits, read in the worker without executing anything). PDF is not accepted for Train yet.
-- [ ] 7.1.2 Vector path: read lines, text and dimensions directly from DXF/SVG/vector PDF
-  > PARTIAL: DXF (ezdxf: faces, labels, door/window blocks, DIMENSIONs, $INSUNITS) and SVG (lines/polygons/paths, dimension strings) read exactly (Python + TS tests, live). Vector PDF not yet.
+- [x] 7.1.1 Upload in Train mode: PDF, PNG/JPG scans, SVG, DXF, IFC (type-sniffed, size-limited, sandboxed)
+  > Train upload for PDF, PNG/JPEG, SVG, DXF and IFC (content-sniffed; 25 MB upload, 50 MB ingest, 25 MP limits; read in the worker without executing anything). Live: all six formats recreated.
+- [x] 7.1.2 Vector path: read lines, text and dimensions directly from DXF/SVG/vector PDF
+  > DXF, SVG and vector PDF read directly: rooms, dimension strings, openings (PDF doors from leaf + swing arc, windows from glazing pairs) and the "SCALE 1:N" note. Live: vector PDF house 8/8 rooms, 16/16 openings, score 1.00.
 - [x] 7.1.3 Raster path: vision-model extraction of walls, openings, room labels and dimension strings, with confidence per item
   > Vision model reads labels, dimension strings and openings (confidence each); geometry from pixels (thick walls, direction-aware gap bridging, regions); door/window from pixel evidence. Live: scanned studio and house, all rooms within 0.76 % of truth.
 - [x] 7.1.4 Scale detection from the title block or a dimension string; the user confirms the scale
@@ -789,14 +789,14 @@
   > Recreation view: the source drawing with rooms read (blue), recreated wall lines (red dashed) and openings, plus a deviation table (browser-checked).
 - [x] 7.2.4 Recreation accuracy metrics: room count, room areas, wall lengths, opening positions vs the source
   > Room count, per-room area deviation against IFC-measured areas, opening count and furthest position error, perimeters; tolerance 2 %.
-- [ ] 7.2.5 Mechanical drawings: orthographic views → part specification (after the building path works)
-  > OPEN: mechanical orthographic drawings are not recreated yet.
+- [x] 7.2.5 Mechanical drawings: orthographic views → part specification (after the building path works)
+  > Orthographic DXF part drawings → part specification: views by alignment + consistent depth, shapes box/plate (centred 4-hole pattern)/cylinder/tube/stepped shaft, numbers read by the vision model, scale from distinct measured lengths (written scale wins when it explains ≥ 2). Built by the CAD engine; engine-measured size vs the drawing 0.000 % (live: engine-made plate and shaft drawings, all parameters match).
 
 ### 7.3 Corrections and learning
 - [x] 7.3.1 Users correct the recreation in the building form; the confirmed pair (source drawing, verified spec) is stored
   > Corrections in the studio building form (new revisions); "Confirm recreation" stores the pair (drawing, verified current specification) with provenance.
 - [x] 7.3.2 Example library per account/organisation, with provenance and the user's consent
-  > Example library with consent, provenance (uploader, rights time, confirmer) and the project's organisation recorded; listed per account (organisation-wide listing not yet).
+  > Example library with consent and provenance (uploader, rights time, confirmer); members of an organisation see each other's examples read-only (backend test); floor plans only.
 - [x] 7.3.3 Agents retrieve similar confirmed examples when ingesting or designing
   > The architectural agent receives up to three of the owner's confirmed, non-held-out examples (room mixes and sizes) as reference.
 - [x] 7.3.4 Evaluation set: re-run recreation on held-out examples and track accuracy over time
@@ -903,3 +903,4 @@
 | 2026-12-25 | Phase 5 | Ticked 5.1.1–3, 5.2.1–3, 5.3.1–3, 5.4.2–3, 5.5.1–3 and all 4 exit-gate items. Open: 5.2.4 gallery/remix, 5.4.1 billing, 5.4.4 pricing (no plans) | Claude |
 | 2026-12-25 | Phase 6 | Ticked 6.2.4, 6.3.1, 6.3.3, 6.3.4, 6.3.6, 6.4.1–6.4.5. Container items open (no Docker); exit gate open (VPS). Fixed: agent/API bound to 127.0.0.1 only, invalid compose YAML, CAD read-only cache path, key file not in .dockerignore | Claude |
 | 2026-12-25 | Phase 7 | Ticked 7.1.3–6, 7.2.1–4, 7.3.1–5 and all 4 exit-gate items. Partial: 7.1.1–2 (no PDF). Open: 7.2.5 mechanical drawings | Claude |
+| 2026-12-25 | Phase 7 | Ticked 7.1.1, 7.1.2 (PDF: vector + scanned, title-block scale, openings) and 7.2.5 (DXF part drawings → CAD parts); org-shared example library. Phase 7 complete | Claude |

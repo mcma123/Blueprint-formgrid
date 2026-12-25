@@ -1,0 +1,112 @@
+{
+ "sourceKind": "pdf",
+ "drawingUnit": "pt",
+ "metresPerUnit": null,
+ "storeys": [
+  {
+   "name": "Plan",
+   "rooms": [
+    {
+     "label": "Studio",
+     "rect": [
+      65.669,
+      165.669,
+      231.496,
+      273.386
+     ],
+     "area": 17862.386959000003,
+     "rectangularity": 1,
+     "confidence": 1
+    },
+    {
+     "label": "Shower room",
+     "rect": [
+      234.331,
+      165.669,
+      298.11,
+      273.386
+     ],
+     "area": 6870.082543000003,
+     "rectangularity": 1,
+     "confidence": 1
+    }
+   ],
+   "openings": [
+    {
+     "kind": "door",
+     "x": 94.01599999999999,
+     "y": 165.669,
+     "width": 28.34599999999999,
+     "confidence": 0.9
+    },
+    {
+     "kind": "door",
+     "x": 231.496,
+     "y": 216.6925,
+     "width": 22.676999999999992,
+     "confidence": 0.9
+    },
+    {
+     "kind": "window",
+     "x": 170.551,
+     "y": 162.83499999999998,
+     "width": 68.03200000000001,
+     "confidence": 0.85
+    },
+    {
+     "kind": "window",
+     "x": 126.614,
+     "y": 276.2205,
+     "width": 42.519999999999996,
+     "confidence": 0.85
+    },
+    {
+     "kind": "window",
+     "x": 300.945,
+     "y": 219.5275,
+     "width": 22.67700000000002,
+     "confidence": 0.85
+    }
+   ],
+   "outline": [
+    60,
+    160,
+    303.78,
+    279.055
+   ]
+  }
+ ],
+ "dimensions": [
+  {
+   "text": "3800",
+   "valueM": 3.8,
+   "lengthUnits": 107.71700000000001,
+   "confidence": 0.9
+  },
+  {
+   "text": "3800",
+   "valueM": 3.8,
+   "lengthUnits": 107.71700000000001,
+   "confidence": 0.9
+  },
+  {
+   "text": "5850",
+   "valueM": 5.85,
+   "lengthUnits": 165.827,
+   "confidence": 0.9
+  },
+  {
+   "text": "2250",
+   "valueM": 2.25,
+   "lengthUnits": 63.779000000000025,
+   "confidence": 0.9
+  }
+ ],
+ "issues": [
+  "label 'Reference: single-storey building with openings' is not inside any enclosed area"
+ ],
+ "scaleNote": {
+  "text": "SCALE 1:100",
+  "metresPerUnit": 0.035277777777777776
+ }
+}

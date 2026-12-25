@@ -12,6 +12,7 @@ import { z } from "zod";
 import {
   expectedBuildingAreas,
   parseBuildingSpecification,
+  parseDesignSpecification,
   ROOM_TYPES,
   type BuildingSpecification,
 } from "@formgrid/design-schema";
@@ -67,12 +68,16 @@ export const extractedPlanSchema = z.object({
     )
     .max(500),
   issues: z.array(z.string().max(500)).max(100),
+  /** A scale note read from the drawing (title block "SCALE 1:100"), in metres per drawing unit. */
+  scaleNote: z
+    .object({ text: z.string().max(80), metresPerUnit: z.number().positive() })
+    .optional(),
 });
 export type ExtractedPlan = z.infer<typeof extractedPlanSchema>;
 
 export interface ScaleResult {
   metresPerUnit: number;
-  method: "units" | "dimension";
+  method: "units" | "dimension" | "title_block";
   evidence: string;
   /** Units are authoritative; a scale from dimension strings must be confirmed by the user. */
   needsConfirmation: boolean;
@@ -99,6 +104,18 @@ export function detectScale(plan: ExtractedPlan): ScaleResult | { error: string 
   const ratios = plan.dimensions
     .filter((d) => d.valueM && d.lengthUnits)
     .map((d) => d.valueM! / d.lengthUnits!);
+  if (plan.scaleNote) {
+    // A written scale is evidence, checked against the dimension strings when there are any.
+    const n = plan.scaleNote.metresPerUnit;
+    const agree = ratios.filter((r) => Math.abs(r / n - 1) <= 0.02).length;
+    if (!ratios.length || agree >= Math.ceil(ratios.length / 2))
+      return {
+        metresPerUnit: n,
+        method: "title_block",
+        evidence: `"${plan.scaleNote.text}" on the drawing${ratios.length ? `; ${agree} of ${ratios.length} dimension strings agree` : ""}`,
+        needsConfirmation: true,
+      };
+  }
   if (!ratios.length)
     return {
       error:
@@ -684,5 +701,236 @@ export function compareSpecs(
     meanOpeningOffsetErrorMm: oErr.length ? oErr.reduce((a, b) => a + b, 0) / oErr.length : null,
     openingToleranceMm: tolMm,
     score: parts ? (matched + oMatched) / parts : 0,
+  };
+}
+
+// ------------------------------------------------------------------ mechanical drawings (7.2.5)
+export const PART_SHAPES = ["box", "plate", "cylinder", "tube", "shaft"] as const;
+export const extractedPartSchema = z.object({
+  kind: z.literal("part"),
+  sourceKind: z.enum(["dxf", "pdf"]),
+  shape: z.enum(PART_SHAPES).nullable(),
+  measured: z.record(z.string(), z.unknown()),
+  views: z.unknown(),
+  values: z.array(z.number()).max(200).default([]),
+  scale: z
+    .object({ paperPerMm: z.number().positive(), method: z.string(), evidence: z.string() })
+    .nullable()
+    .optional(),
+  issues: z.array(z.string().max(500)).max(100),
+});
+export type ExtractedPart = z.infer<typeof extractedPartSchema>;
+
+const num2 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+const mm2 = (v: number) => Math.round(v * 100) / 100;
+
+export interface PartRecreation {
+  ok: boolean;
+  spec?: DesignSpecificationLike;
+  issues: string[];
+  assumptions: string[];
+  /** Real sizes read from the drawing (mm), and the bounding box they imply [x, y, z]. */
+  dims: Record<string, number>;
+  expectedBox: [number, number, number] | null;
+}
+export type DesignSpecificationLike = {
+  components: { type: string; parameters: Record<string, unknown> }[];
+} & Record<string, unknown>;
+
+/** Extracted part (paper units) + confirmed scale → a FORMGRID part specification (mm). */
+export function partToDesignSpec(
+  part: ExtractedPart,
+  paperPerMm: number,
+  name: string,
+): PartRecreation {
+  const issues = [...part.issues];
+  const assumptions = [
+    "no material is given on the drawing: none assigned",
+    "edges sharp unless drawn otherwise",
+  ];
+  const m = part.measured;
+  const r = (k: string) => {
+    const v = num2(m[k]);
+    return v === null ? null : mm2(v / paperPerMm);
+  };
+  const fail = (why: string): PartRecreation => ({
+    ok: false,
+    issues: [...issues, why],
+    assumptions,
+    dims: {},
+    expectedBox: null,
+  });
+  let type: string;
+  let parameters: Record<string, number>;
+  let box: [number, number, number];
+  switch (part.shape) {
+    case "box":
+    case "plate": {
+      const L = r("length");
+      const W = r("width");
+      const H = r("height");
+      if (!L || !W || !H) return fail("the part's length, width and height were not all found");
+      const holes = m.holes as Record<string, unknown> | undefined;
+      if (part.shape === "plate") {
+        type = "plate";
+        parameters = { length: L, width: W, thickness: H };
+        if (holes) {
+          const d = num2(holes.diameter);
+          const sx = num2(holes.spacingX);
+          const sy = num2(holes.spacingY);
+          if (d && sx && sy) {
+            Object.assign(parameters, {
+              holeDiameter: mm2(d / paperPerMm),
+              holeSpacingX: mm2(sx / paperPerMm),
+              holeSpacingY: mm2(sy / paperPerMm),
+            });
+            assumptions.push("holes go through the plate");
+          }
+        }
+      } else {
+        type = "box";
+        parameters = { length: L, width: W, height: H };
+      }
+      box = [L, W, H];
+      break;
+    }
+    case "cylinder": {
+      const D = r("diameter");
+      const H = r("height");
+      if (!D || !H) return fail("the diameter and height were not both found");
+      type = "cylinder";
+      parameters = { diameter: D, height: H };
+      box = [D, D, H];
+      break;
+    }
+    case "tube": {
+      const OD = r("outerDiameter");
+      const ID = r("innerDiameter");
+      const H = r("height");
+      if (!OD || !ID || !H)
+        return fail("the outside and inside diameters and the height were not all found");
+      type = "tube";
+      parameters = { outerDiameter: OD, innerDiameter: ID, height: H };
+      assumptions.push("the bore goes through");
+      box = [OD, OD, H];
+      break;
+    }
+    case "shaft": {
+      const steps = (Array.isArray(m.steps) ? m.steps : []) as {
+        diameter?: unknown;
+        length?: unknown;
+      }[];
+      if (steps.length < 2 || steps.length > 4)
+        return fail(`a stepped shaft needs 2 to 4 steps (${steps.length} found)`);
+      type = "shaft";
+      parameters = {};
+      let total = 0;
+      let dmax = 0;
+      for (const [i, st] of steps.entries()) {
+        const d = num2(st.diameter);
+        const l = num2(st.length);
+        if (!d || !l) return fail(`step ${i + 1} of the shaft is incomplete`);
+        parameters[`diameter${i + 1}`] = mm2(d / paperPerMm);
+        parameters[`length${i + 1}`] = mm2(l / paperPerMm);
+        total += l / paperPerMm;
+        dmax = Math.max(dmax, d / paperPerMm);
+      }
+      box = [mm2(dmax), mm2(dmax), mm2(total)];
+      break;
+    }
+    default:
+      return fail(
+        "the part's shape is not one FORMGRID can recreate yet (box, plate, cylinder, tube, stepped shaft)",
+      );
+  }
+  const raw = {
+    schemaVersion: "1.0",
+    projectType: "mechanical",
+    name: name.slice(0, 120) || "Recreated part",
+    units: "mm",
+    components: [{ id: "part", type, name: name.slice(0, 80) || "Part", parameters }],
+    assumptions: assumptions.map((text, i) => ({
+      id: `a${i + 1}`,
+      text,
+      source: "system" as const,
+    })),
+  };
+  const parsed = parseDesignSpecification(raw);
+  if (!parsed.ok)
+    return fail(
+      parsed.issues.map((x) => (typeof x === "string" ? x : `${x.path}: ${x.message}`)).join("; "),
+    );
+  return {
+    ok: true,
+    spec: parsed.spec as unknown as DesignSpecificationLike,
+    issues,
+    assumptions,
+    dims: parameters,
+    expectedBox: box,
+  };
+}
+
+export interface PartAccuracy {
+  checks: { name: string; drawingMm: number; recreatedMm: number; errorPct: number }[];
+  maxErrorPct: number;
+  withinTolerance: boolean;
+  tolerancePct: number;
+}
+
+/** Drawing sizes vs the engine-measured bounding box of the built part. */
+export function partAccuracy(
+  expectedBox: [number, number, number],
+  measured: { bboxMin: number[]; bboxMax: number[] },
+  tolerancePct = 0.5,
+): PartAccuracy {
+  const names = ["X (length / diameter)", "Y (width / diameter)", "Z (height)"];
+  const checks = names.map((name, i) => {
+    const rec = (measured.bboxMax[i] ?? 0) - (measured.bboxMin[i] ?? 0);
+    const dr = expectedBox[i]!;
+    return {
+      name,
+      drawingMm: dr,
+      recreatedMm: rec,
+      errorPct: dr ? (Math.abs(rec - dr) / dr) * 100 : 100,
+    };
+  });
+  const maxErrorPct = Math.max(...checks.map((c) => c.errorPct));
+  return { checks, maxErrorPct, withinTolerance: maxErrorPct <= tolerancePct, tolerancePct };
+}
+
+/** Recreated part vs the specification the drawing came from: every parameter within tolerance. */
+export function comparePartSpecs(
+  recreated: DesignSpecificationLike,
+  truth: DesignSpecificationLike,
+  tolerancePct = 0.5,
+) {
+  const a = recreated.components[0]!;
+  const b = truth.components[0]!;
+  const flat = (p: Record<string, unknown>) => {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(p)) {
+      if (typeof v === "number") out[k] = v;
+      else if (v && typeof v === "object")
+        for (const [k2, v2] of Object.entries(v as Record<string, unknown>))
+          if (typeof v2 === "number") out[`${k}.${k2}`] = v2;
+    }
+    return out;
+  };
+  const pa = flat(a.parameters);
+  const pb = flat(b.parameters);
+  const keys = Object.keys(pb);
+  const params = keys.map((k) => ({
+    name: k,
+    truth: pb[k]!,
+    recreated: pa[k] ?? null,
+    errorPct: pa[k] !== undefined ? (Math.abs(pa[k]! - pb[k]!) / pb[k]!) * 100 : 100,
+  }));
+  const matched = params.filter((p) => p.errorPct <= tolerancePct).length;
+  return {
+    sameType: a.type === b.type,
+    params,
+    matched,
+    expected: keys.length,
+    score: a.type === b.type ? matched / Math.max(1, keys.length) : 0,
   };
 }

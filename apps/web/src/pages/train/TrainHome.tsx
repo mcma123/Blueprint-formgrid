@@ -38,6 +38,7 @@ export function TrainHome() {
   const navigate = useNavigate();
   const [file, setFile] = useState<File | null>(null);
   const [rights, setRights] = useState(false);
+  const [discipline, setDiscipline] = useState<"building" | "part">("building");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [exportRights, setExportRights] = useState(false);
@@ -63,10 +64,10 @@ export function TrainHome() {
         <div>
           <h1 className="text-[40px] leading-none font-extrabold tracking-[-0.03em]">Train</h1>
           <p className="mt-2 max-w-[760px] text-[14px] text-steel">
-            Upload an existing floor plan (DXF, SVG, IFC, or a scanned PNG/JPEG). FORMGRID reads its
-            rooms, walls and openings, recreates it as an editable building with the same IFC
-            pipeline as any design, and shows how closely it matches the drawing. A recreation stays
-            a draft until you confirm it.
+            Upload an existing floor plan (DXF, SVG, IFC, PDF, or a scanned PNG/JPEG) or a part
+            drawing (DXF). FORMGRID reads its rooms, walls and openings, recreates it as an editable
+            building with the same IFC pipeline as any design, and shows how closely it matches the
+            drawing. A recreation stays a draft until you confirm it.
           </p>
         </div>
 
@@ -82,7 +83,11 @@ export function TrainHome() {
               setErr(null);
               setBusy(true);
               try {
-                const { projectId } = await start({ fileName: file.name, rightsConfirmed: true });
+                const { projectId } = await start({
+                  fileName: file.name,
+                  rightsConfirmed: true,
+                  discipline,
+                });
                 const artifactId = await upload(projectId, file);
                 await attach({ projectId, artifactId });
                 navigate(`/app/train/${projectId}`);
@@ -92,10 +97,28 @@ export function TrainHome() {
               }
             }}
           >
+            <div className="flex gap-4" role="radiogroup" aria-label="Kind of drawing">
+              {(
+                [
+                  ["building", "Floor plan (DXF, SVG, IFC, PDF, PNG, JPEG)"],
+                  ["part", "Part drawing (DXF with front/top/side views)"],
+                ] as const
+              ).map(([k, label]) => (
+                <label key={k} className="flex items-center gap-1.5">
+                  <input
+                    type="radio"
+                    name="discipline"
+                    checked={discipline === k}
+                    onChange={() => setDiscipline(k)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
             <input
               type="file"
               aria-label="Drawing to recreate"
-              accept=".dxf,.svg,.ifc,.png,.jpg,.jpeg"
+              accept={discipline === "part" ? ".dxf" : ".dxf,.svg,.ifc,.pdf,.png,.jpg,.jpeg"}
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
             <label className="flex items-start gap-2">
@@ -128,7 +151,9 @@ export function TrainHome() {
                 >
                   {r.fileName}
                 </Link>
-                <span className="data text-[11px] text-steel">{r.kind.toUpperCase()}</span>
+                <span className="data text-[11px] text-steel">
+                  {r.kind.toUpperCase()} · {r.discipline === "part" ? "part" : "floor plan"}
+                </span>
                 <span
                   className={`data text-[11px] ${r.verified ? "text-ok" : r.status === "failed" ? "text-err" : "text-steel"}`}
                 >
@@ -159,23 +184,31 @@ export function TrainHome() {
                   <span className="data text-[11px] text-steel">
                     {e.summary.rooms} rooms · {e.summary.netAreaM2} m²
                   </span>
-                  <label className="ml-auto flex items-center gap-1 text-[11.5px]">
-                    <input
-                      type="checkbox"
-                      checked={e.heldOut}
-                      onChange={(x) =>
-                        void setHeldOut({ exampleId: e._id, heldOut: x.target.checked })
-                      }
-                    />
-                    held out
-                  </label>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void removeExample({ exampleId: e._id })}
-                  >
-                    Remove
-                  </Button>
+                  {e.shared ? (
+                    <span className="data ml-auto text-[11px] text-steel">
+                      shared by your organisation
+                    </span>
+                  ) : (
+                    <>
+                      <label className="ml-auto flex items-center gap-1 text-[11.5px]">
+                        <input
+                          type="checkbox"
+                          checked={e.heldOut}
+                          onChange={(x) =>
+                            void setHeldOut({ exampleId: e._id, heldOut: x.target.checked })
+                          }
+                        />
+                        held out
+                      </label>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void removeExample({ exampleId: e._id })}
+                      >
+                        Remove
+                      </Button>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
