@@ -163,3 +163,21 @@ def test_shared_edges_meet_despite_float_sums(tmp_path: Path) -> None:
     assert sum(w["exterior"] for w in walls) == 4 and sum(not w["exterior"] for w in walls) == 1
     by = {s["specId"]: s["netAreaM2"] for s in r["spaces"]}
     assert by["a"] == pytest.approx((3.4 - 0.1 - 0.05) * 3.8, abs=1e-6)
+
+
+def test_two_storey_house_with_stair(tmp_path: Path) -> None:
+    """Phase 4: two storeys stacked exactly, a straight IfcStair between them, a void in the
+    upper slab, and the void taken out of the upper room's floor area."""
+    r, out = run(tmp_path, load("two-storey-house.json"))
+    assert r["schemaIssues"] == []
+    assert r["counts"]["IfcBuildingStorey"] == 2 and r["counts"]["IfcStair"] == 1
+    assert [s["elevationM"] for s in r["storeys"]] == [0.0, 2.9]
+    (stair,) = r["stairs"]
+    assert stair["zMinM"] == pytest.approx(0.0, abs=1e-9) and stair["zMaxM"] == pytest.approx(2.9, abs=1e-9)
+    assert stair["risers"] == 16  # 2.9 m / 16 = 181 mm <= 190 mm
+    void = next(o for o in r["openings"] if o["opening"] == "Stair void S1")
+    assert void["host"] == "Floor slab First floor" and void["hostedAlongWall"] and void["hostedVertically"]
+    by = {s["specId"]: s["netAreaM2"] for s in r["spaces"]}
+    assert by["stair_1"] == pytest.approx(by["stair"] - 1.0 * 4.0, abs=1e-6)
+    assert r["bboxMaxM"][2] == pytest.approx(2.9 + 2.7 + 0.25, abs=1e-9)
+    assert (out / "plan-l1.svg").read_text(encoding="utf-8").count("VOID") == 1

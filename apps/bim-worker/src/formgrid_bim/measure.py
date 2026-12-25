@@ -21,7 +21,7 @@ import numpy as np
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-PHYSICAL = ("IfcWall", "IfcSlab", "IfcRoof", "IfcDoor", "IfcWindow", "IfcColumn", "IfcBeam")
+PHYSICAL = ("IfcWall", "IfcSlab", "IfcRoof", "IfcDoor", "IfcWindow", "IfcColumn", "IfcBeam", "IfcStair")
 TOL = 1e-4  # metres
 
 
@@ -160,7 +160,20 @@ def measure(path: str) -> tuple[dict[str, Any], list[Mesh]]:
             "hostedAlongWall": False,
             "hostedVertically": False,
         }
-        if wall_mesh is not None:
+        if wall_mesh is not None and wall.is_a("IfcSlab"):
+            # A floor void: inside the slab in plan, and cutting through its whole depth.
+            xs, ys = (0, 1)
+            o_min, o_max = op_verts.min(axis=0), op_verts.max(axis=0)
+            s_min, s_max = wall_mesh.verts.min(axis=0), wall_mesh.verts.max(axis=0)
+            entry.update(
+                {
+                    "hostedAlongWall": bool(all(o_min[i] >= s_min[i] - TOL and o_max[i] <= s_max[i] + TOL for i in (xs, ys))),
+                    "hostedVertically": bool(o_min[2] <= s_min[2] + TOL and o_max[2] >= s_max[2] - TOL),
+                    "widthM": round(float(o_max[0] - o_min[0]), 6),
+                    "heightM": round(float(o_max[1] - o_min[1]), 6),
+                }
+            )
+        elif wall_mesh is not None:
             axis = _axis(wall)
             z = np.array([0.0, 0.0, 1.0])
             w_run, o_run = _interval(wall_mesh.verts, axis), _interval(op_verts, axis)
@@ -226,6 +239,18 @@ def measure(path: str) -> tuple[dict[str, Any], list[Mesh]]:
                 "volumeM3": round(m.volume(), 6),
             }
             for m in physical
+        ],
+        "stairs": [
+            {
+                "specId": m.spec_id,
+                "name": m.name,
+                "storey": m.storey,
+                "zMinM": round(float(m.verts[:, 2].min()), 6),
+                "zMaxM": round(float(m.verts[:, 2].max()), 6),
+                "risers": (ifcopenshell.util.element.get_pset(m.element, "FORMGRID_Source") or {}).get("Risers"),
+            }
+            for m in physical
+            if m.ifc_class == "IfcStair"
         ],
         "bboxMinM": [round(float(x), 6) for x in allv.min(axis=0)],
         "bboxMaxM": [round(float(x), 6) for x in allv.max(axis=0)],

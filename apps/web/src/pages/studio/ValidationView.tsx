@@ -22,7 +22,7 @@ const AREAS: { title: string; match: (check: string) => boolean }[] = [
     title: "Rooms and floor areas",
     match: (c) => c.startsWith("area.") || c === "overlappingRooms",
   },
-  { title: "Openings", match: (c) => c === "openingsInHostWalls" },
+  { title: "Openings and stairs", match: (c) => c === "openingsInHostWalls" || c === "stairs" },
   {
     title: "Constraints and design boundary",
     match: (c) =>

@@ -45,8 +45,9 @@ import { ValidationView } from "./ValidationView";
 import { ArchitectureView } from "./ArchitectureView";
 import { BuildingForm } from "./BuildingForm";
 import { BuildingProperties } from "./BuildingProperties";
+import { BomView } from "./BomView";
 import { useSignedUrl } from "./useDownload";
-import type { RevisionDetail, StoredSpec } from "./types";
+import type { StoredSpec } from "./types";
 
 type Theme = "dark" | "light" | "blueprint";
 type Mode = "design" | "model" | "blueprint" | "architecture" | "parts" | "validation" | "history";
@@ -67,6 +68,7 @@ const MODES: Record<string, { id: Mode; label: string }[]> = {
     { id: "design", label: "AI Design" },
     { id: "architecture", label: "Architecture" },
     { id: "model", label: "3D Model" },
+    { id: "parts", label: "Quantities" },
     { id: "validation", label: "Validation" },
     { id: "history", label: "History" },
   ],
@@ -98,122 +100,6 @@ const VIEWER_COLORS: Record<Theme, ViewerColors> = {
     section: "#4f86c4",
   },
 };
-
-function PartsView({ revision }: { revision: RevisionDetail | null | undefined }) {
-  if (!revision)
-    return <p className="p-6 text-[13px] text-[var(--ws-muted)]">Nothing built yet.</p>;
-  const spec = revision.specification?.spec as StoredSpec | undefined;
-  const size = revision.measured.bboxMax.map(
-    (v, i) => +(v - (revision.measured.bboxMin[i] ?? 0)).toFixed(3),
-  );
-  const rows = (spec?.components ?? []).map((c) => ({
-    id: c.id,
-    name: c.name ?? c.id,
-    type: c.type,
-    size: size.join(" x "),
-    qty: 1,
-    material: "",
-  }));
-  const csv = () => {
-    const head = [
-      "component_id",
-      "name",
-      "category",
-      "dimensions_mm",
-      "material",
-      "quantity",
-      "estimated_mass_g",
-      "manufacturer",
-      "manufacturer_part_number",
-      "supplier",
-      "supplier_url",
-      "price",
-      "currency",
-      "availability",
-      "date_last_verified",
-      "notes",
-    ];
-    const lines = rows.map((r) =>
-      [
-        r.id,
-        r.name,
-        r.type,
-        r.size,
-        "not specified",
-        r.qty,
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "custom part; no supplier data (never estimated)",
-      ]
-        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
-        .join(","),
-    );
-    const blob = new Blob([[head.join(","), ...lines].join("\n") + "\n"], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `parts-rev${revision.number}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-  return (
-    <div className="p-6">
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="label-tech text-[11px]">Parts · revision {revision.number}</h2>
-        <button
-          onClick={csv}
-          className="label-tech border border-[var(--ws-border)] px-3 py-1.5 text-[10px] hover:border-[var(--ws-accent)]"
-        >
-          Export CSV
-        </button>
-      </div>
-      <table className="data w-full text-left text-[12px]">
-        <thead className="label-tech text-[9.5px] text-[var(--ws-muted)]">
-          <tr className="border-b border-[var(--ws-border)]">
-            {[
-              "ID",
-              "Name",
-              "Type",
-              "Size (mm, measured)",
-              "Qty",
-              "Material",
-              "Mass",
-              "Supplier",
-            ].map((h) => (
-              <th key={h} className="py-2 pr-4 font-semibold">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} className="border-b border-[var(--ws-border)]">
-              <td className="py-2.5 pr-4">{r.id}</td>
-              <td className="pr-4">{r.name}</td>
-              <td className="pr-4">{r.type}</td>
-              <td className="pr-4">{r.size}</td>
-              <td className="pr-4">{r.qty}</td>
-              <td className="pr-4 text-[var(--ws-muted)]">not specified</td>
-              <td className="pr-4 text-[var(--ws-muted)]">needs material</td>
-              <td className="pr-4 text-[var(--ws-muted)]">custom part</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-4 text-[12px] text-[var(--ws-muted)]">
-        Supplier listings, part numbers and prices are never invented. Sourced components with
-        cited, dated data arrive with the bill of materials in Phase 4.
-      </p>
-    </div>
-  );
-}
 
 export function Studio() {
   const { projectId: rawId } = useParams();
@@ -328,7 +214,10 @@ export function Studio() {
     );
 
   const center = (() => {
-    if (mode === "parts") return <PartsView revision={revision} />;
+    if (mode === "parts")
+      return (
+        <BomView revisionId={revisionId ?? undefined} projectName={project?.name ?? "project"} />
+      );
     if (mode === "architecture")
       return (
         <ArchitectureView

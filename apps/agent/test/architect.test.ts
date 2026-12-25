@@ -31,19 +31,20 @@ const house: BuildingDraft = {
   programme: {
     name: "Three-bedroom modern house",
     rooms: [
-      { name: "Living room", type: "living", areaM2: null },
-      { name: "Kitchen", type: "kitchen", areaM2: null },
-      { name: "Double garage", type: "garage", areaM2: null },
-      { name: "Bedroom 1", type: "bedroom", areaM2: null },
-      { name: "Bedroom 2", type: "bedroom", areaM2: null },
-      { name: "Bedroom 3", type: "bedroom", areaM2: null },
-      { name: "Bathroom", type: "bathroom", areaM2: null },
-      { name: "Hall", type: "hall", areaM2: null },
+      { name: "Living room", type: "living", areaM2: null, storey: null },
+      { name: "Kitchen", type: "kitchen", areaM2: null, storey: null },
+      { name: "Double garage", type: "garage", areaM2: null, storey: null },
+      { name: "Bedroom 1", type: "bedroom", areaM2: null, storey: null },
+      { name: "Bedroom 2", type: "bedroom", areaM2: null, storey: null },
+      { name: "Bedroom 3", type: "bedroom", areaM2: null, storey: null },
+      { name: "Bathroom", type: "bathroom", areaM2: null, storey: null },
+      { name: "Hall", type: "hall", areaM2: null, storey: null },
     ],
     storeyHeightMm: null,
     exteriorWallMm: null,
     interiorWallMm: null,
     garageCars: 2,
+    storeys: null,
   },
   alternative: 0,
   requirements: ["three bedrooms", "double garage", "modern"],
@@ -73,6 +74,21 @@ describe("runArchitectTurn", () => {
       questions: [],
     }));
     expect(r.kind).toBe("specification");
+  });
+
+  it("lays out a two-storey house when the brief asks for an upstairs", async () => {
+    const r = await runArchitectTurn(req, async () => ({
+      ...house,
+      programme: { ...house.programme!, storeys: 2 },
+    }));
+    expect(r.kind).toBe("specification");
+    if (r.kind !== "specification") return;
+    const p = parseBuildingSpecification(r.spec);
+    expect(p.ok).toBe(true);
+    if (!p.ok) return;
+    expect(p.spec.building.storeys).toHaveLength(2);
+    expect(p.spec.building.stairs).toHaveLength(1);
+    expect(p.spec.building.storeys[1]!.rooms.filter((x) => x.type === "bedroom")).toHaveLength(3);
   });
 
   it("uses the requested alternative", async () => {

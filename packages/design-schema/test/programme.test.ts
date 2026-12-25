@@ -52,6 +52,23 @@ describe("room programme → floor plan", () => {
     expect(living.grossM2).toBeGreaterThanOrEqual(28 - 0.5);
   });
 
+  it("lays out two storeys: stair room, landing over the hall, bedrooms upstairs", () => {
+    for (const l of programmeLayouts({ ...house, storeys: 2 })) {
+      const r = parseBuildingSpecification(l.spec);
+      expect(r.ok, JSON.stringify(r.ok ? "" : r.issues)).toBe(true);
+      if (!r.ok) continue;
+      const [gf, l1] = r.spec.building.storeys;
+      expect(l1!.elevation).toBe(2900);
+      expect(gf!.rooms.filter((x) => x.type === "bedroom")).toHaveLength(0);
+      expect(l1!.rooms.filter((x) => x.type === "bedroom")).toHaveLength(3);
+      expect(gf!.rooms.find((x) => x.type === "garage")).toBeDefined();
+      expect(r.spec.building.stairs).toHaveLength(1);
+      expect(r.spec.building.stairs[0]!.length).toBe(16 * 250);
+      for (const room of l1!.rooms.filter((x) => x.type !== "hall"))
+        expect(l1!.openings.some((o) => o.room === room.id && o.kind === "door")).toBe(true);
+    }
+  });
+
   it("is deterministic", () => {
     expect(JSON.stringify(programmeLayouts(house))).toBe(JSON.stringify(programmeLayouts(house)));
   });

@@ -39,6 +39,7 @@ export const ROOM_TYPES = [
   "laundry",
   "storage",
   "office",
+  "stair",
   "other",
 ] as const;
 export const SIDES = ["south", "north", "west", "east"] as const;
@@ -109,6 +110,40 @@ export const storeySchema = z.object({
 });
 export type StoreySpec = z.infer<typeof storeySchema>;
 
+export const stairSchema = z.object({
+  id,
+  from: id,
+  to: id,
+  x: coord,
+  y: coord,
+  width: pos,
+  /** Horizontal run of the flight, along `direction` (the way you walk going up). */
+  length: pos,
+  direction: z.enum(SIDES),
+});
+export type StairSpec = z.infer<typeof stairSchema>;
+
+/** Stair rules (deterministic): at most 190 mm risers, at least 220 mm goings, 800 mm wide. */
+export const STAIR_RULES = { maxRiserM: 0.19, minGoingM: 0.22, minWidthM: 0.8 } as const;
+
+export function stairRect(st: {
+  x: number;
+  y: number;
+  width: number;
+  length: number;
+  direction: Side;
+}) {
+  const alongY = st.direction === "north" || st.direction === "south";
+  return alongY
+    ? { x0: st.x, y0: st.y, x1: st.x + st.width, y1: st.y + st.length }
+    : { x0: st.x, y0: st.y, x1: st.x + st.length, y1: st.y + st.width };
+}
+
+/** Risers for a rise (metres): the fewest that keep each riser within the rule. */
+export function stairRisers(riseM: number): number {
+  return Math.max(1, Math.ceil(riseM / STAIR_RULES.maxRiserM - 1e-9));
+}
+
 const baseBuildingSchema = z.object({
   schemaVersion: z.literal("1.0"),
   projectType: z.literal("architectural"),
@@ -127,7 +162,9 @@ const baseBuildingSchema = z.object({
       })
       .optional(),
     materials: z.record(z.string(), z.string().min(1).max(80)).optional(),
-    storeys: z.array(storeySchema).min(1),
+    storeys: z.array(storeySchema).min(1).max(4),
+    /** Straight flights between consecutive storeys (Phase 4). x/y: south-west corner. */
+    stairs: z.array(stairSchema).max(8).default([]),
   }),
   /** The user's own words, kept apart from what the agent assumed (§10). */
   requirements: z.array(z.string().max(500)).max(50).default([]),
@@ -194,12 +231,103 @@ export const buildingSpecificationSchema = baseBuildingSchema.superRefine((s, ct
       path: ["building", "walls", "interiorThickness"],
       message: "interior walls must not be thicker than exterior walls",
     });
-  if (s.building.storeys.length > 1)
-    ctx.addIssue({
-      code: "custom",
-      path: ["building", "storeys"],
-      message: "one storey for now: multi-storey buildings are Phase 4",
+  // Multi-storey (Phase 4): unique ids across the building, storeys stacked exactly, each
+  // upper storey over the one below, stairs between consecutive storeys.
+  const slabT = s.building.slab?.thickness ?? 0.2 / M_PER[s.units];
+  const allRooms = new Set<string>();
+  const allOpenings = new Set<string>();
+  s.building.storeys.forEach((st, si) => {
+    st.rooms.forEach((r, ri) => {
+      if (allRooms.has(r.id))
+        ctx.addIssue({
+          code: "custom",
+          path: ["building", "storeys", si, "rooms", ri, "id"],
+          message: `room id ${r.id} is used on more than one storey`,
+        });
+      allRooms.add(r.id);
     });
+    st.openings.forEach((o, oi) => {
+      if (allOpenings.has(o.id) && !st.openings.slice(0, oi).some((x) => x.id === o.id))
+        ctx.addIssue({
+          code: "custom",
+          path: ["building", "storeys", si, "openings", oi, "id"],
+          message: `opening id ${o.id} is used on more than one storey`,
+        });
+      allOpenings.add(o.id);
+    });
+  });
+  const order = s.building.storeys
+    .map((st, i) => ({ st, i }))
+    .sort((a, b) => a.st.elevation - b.st.elevation);
+  const tolU = 1e-6 / M_PER[s.units];
+  for (let k = 1; k < order.length; k++) {
+    const below = order[k - 1]!.st;
+    const { st, i } = order[k]!;
+    const expected = below.elevation + below.height + slabT;
+    if (Math.abs(st.elevation - expected) > tolU)
+      ctx.addIssue({
+        code: "custom",
+        path: ["building", "storeys", i, "elevation"],
+        message: `storey ${st.id} must sit at elevation ${+expected.toFixed(6)} (storey below + its height + slab)`,
+      });
+    const lower = below.rooms.map(rect);
+    for (const r of st.rooms) {
+      const b = rect(r);
+      if (Math.abs(unionArea(lower, b) - (b.x1 - b.x0) * (b.y1 - b.y0)) > tolU * tolU * 1e3)
+        ctx.addIssue({
+          code: "custom",
+          path: ["building", "storeys", i, "rooms"],
+          message: `room ${r.id} on ${st.id} is not fully over the storey below (${below.id})`,
+        });
+    }
+  }
+  const storeyById = new Map(s.building.storeys.map((st) => [st.id, st]));
+  s.building.stairs.forEach((sr, k) => {
+    const at = ["building", "stairs", k];
+    const from = storeyById.get(sr.from);
+    const to = storeyById.get(sr.to);
+    if (!from || !to) {
+      ctx.addIssue({
+        code: "custom",
+        path: at,
+        message: `stair ${sr.id} connects unknown storeys`,
+      });
+      return;
+    }
+    const pos = order.findIndex((o) => o.st === from);
+    if (order[pos + 1]?.st !== to) {
+      ctx.addIssue({
+        code: "custom",
+        path: at,
+        message: `stair ${sr.id} must connect a storey to the one directly above`,
+      });
+      return;
+    }
+    const sr2 = stairRect(sr);
+    const area = (sr2.x1 - sr2.x0) * (sr2.y1 - sr2.y0);
+    for (const st of [from, to])
+      if (!st.rooms.some((r) => Math.abs(unionArea([rect(r)], sr2) - area) <= tolU * tolU * 1e3))
+        ctx.addIssue({
+          code: "custom",
+          path: at,
+          message: `stair ${sr.id} must lie inside one room on ${st.id}`,
+        });
+    const rise = toMetres(to.elevation - from.elevation, s.units);
+    const n = stairRisers(rise);
+    const going = toMetres(sr.length, s.units) / n;
+    if (going < STAIR_RULES.minGoingM - 1e-9)
+      ctx.addIssue({
+        code: "custom",
+        path: [...at, "length"],
+        message: `stair ${sr.id}: ${n} risers need a run of at least ${(n * STAIR_RULES.minGoingM).toFixed(2)} m (220 mm goings)`,
+      });
+    if (toMetres(sr.width, s.units) < STAIR_RULES.minWidthM - 1e-9)
+      ctx.addIssue({
+        code: "custom",
+        path: [...at, "width"],
+        message: `stair ${sr.id} must be at least 0.8 m wide`,
+      });
+  });
   s.building.storeys.forEach((st, si) => {
     const at = (...p: (string | number)[]) => ["building", "storeys", si, ...p];
     const ids = new Set<string>();
@@ -398,6 +526,13 @@ export function expectedBuildingAreas(spec: BuildingSpecification): {
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const st of spec.building.storeys) {
+    // A stair void cuts the floor of the storey it arrives at.
+    const voids = spec.building.stairs
+      .filter((sr) => sr.to === st.id)
+      .map((sr) => {
+        const q = stairRect(sr);
+        return { x0: m(q.x0), y0: m(q.y0), x1: m(q.x1), y1: m(q.y1) };
+      });
     const rects = st.rooms.map((r) => ({
       r,
       b: { x0: m(r.x), y0: m(r.y), x1: m(r.x + r.width), y1: m(r.y + r.depth) },
@@ -407,7 +542,7 @@ export function expectedBuildingAreas(spec: BuildingSpecification): {
       minY = Math.min(minY, b.y0);
       maxX = Math.max(maxX, b.x1);
       maxY = Math.max(maxY, b.y1);
-      const strips: Rect[] = [];
+      const strips: Rect[] = [...voids];
       const others = rects.filter((o) => o.r !== r).map((o) => o.b);
       // [fixed coordinate, run start, run end, horizontal?, inward sign]
       const sides: [number, number, number, boolean, number][] = [
@@ -483,6 +618,7 @@ export function buildingExpectation(spec: BuildingSpecification): {
     sillM: number;
   }[];
   bbox: { min: [number, number, number]; max: [number, number, number] };
+  stairs: { id: string; zMinM: number; zMaxM: number }[];
 } {
   const u = spec.units;
   const m = (v: number) => toMetres(v, u);
@@ -510,5 +646,10 @@ export function buildingExpectation(spec: BuildingSpecification): {
       min: [env.minX - overhang, env.minY - overhang, lowest - slab],
       max: [env.maxX + overhang, env.maxY + overhang, top + roof],
     },
+    stairs: b.stairs.map((sr) => ({
+      id: sr.id,
+      zMinM: m(b.storeys.find((x) => x.id === sr.from)!.elevation),
+      zMaxM: m(b.storeys.find((x) => x.id === sr.to)!.elevation),
+    })),
   };
 }

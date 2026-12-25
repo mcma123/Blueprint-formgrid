@@ -24,9 +24,10 @@
 | 1 | Functional proof of concept (mechanical MVP) | In progress | 2026-12-22 | | AI prompt path verified live with a real model (2026-12-25). Open: 1.5.9, 1.6.1, 1.7.1 and AC15 (Docker / S3) |
 | 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Exit gate complete. Open only: 2.7.11 (live explanation of a failing revision not yet exercised) |
 | 3 | Architectural BIM | In progress | 2026-12-25 | | Exit gate complete (prompt → IFC verified live). Open: 3.1.4 (Windmill, needs Docker), 3.4.5/3.7.2 (stairs, multi-storey: Phase 4) |
-| 4 | Advanced engineering workflows | Not started | | | |
+| 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Multi-storey buildings + stairs and the BOM/quantities done and verified live. Open: assemblies (4.2), component library (4.3), procurement (4.5), documentation agent (4.6), optimisation (4.7), Neo4j (4.8), import/export (4.9) |
 | 5 | Collaboration & commercial readiness | Not started | | | |
 | 6 | Deployment & operations hardening | Not started | | | |
+| 7 | Train mode: learn from existing blueprints | Not started | | | Requested 2026-12-25; last phase |
 | X | Cross-cutting (security, testing, docs) | Ongoing | | | |
 
 ---
@@ -539,9 +540,12 @@
 **Goal:** Multi-storey buildings, assemblies, BOMs, procurement research, optimisation and the optional knowledge graph (§23 Phase 4).
 
 ### 4.1 Multi-storey buildings
-- [ ] 4.1.1 Multiple IfcBuildingStorey support
-- [ ] 4.1.2 Stairs connecting storeys
-- [ ] 4.1.3 Per-storey plans and area schedules
+- [x] 4.1.1 Multiple IfcBuildingStorey support
+  > Up to 4 storeys in the schema (stacking and support rules); IfcBuildingStorey per storey with its elevation; two-storey house verified live (smoke:bim, web-ifc reads both storeys).
+- [x] 4.1.2 Stairs connecting storeys
+  > Straight IfcStair (16 × 181 mm risers in the reference) plus a void through the upper slab; riser/going/width rules enforced; stair measured floor to floor.
+- [x] 4.1.3 Per-storey plans and area schedules
+  > One plan per storey (stair "UP" / dashed void), room schedule per storey, void taken out of the upper room's area.
 
 ### 4.2 Mechanical assemblies (§5.6)
 - [ ] 4.2.1 Components and sub-assemblies
@@ -556,11 +560,16 @@
 - [ ] 4.3.2 `components` and `relationships` tables populated per revision
 
 ### 4.4 Parts & Bill of Materials (§5.7)
-- [ ] 4.4.1 BOM fields: ID, name, category, description, dimensions, material, quantity, mass, manufacturer, MPN, supplier, URL, price, currency, availability, last verified
-- [ ] 4.4.2 BOM generated from the model (Parts workspace mode)
-- [ ] 4.4.3 Unverified/estimated values explicitly flagged
-- [ ] 4.4.4 CSV export (plus other verified formats)
-- [ ] 4.4.5 No invented supplier listings, MPNs, prices or availability
+- [x] 4.4.1 BOM fields: ID, name, category, description, dimensions, material, quantity, mass, manufacturer, MPN, supplier, URL, price, currency, availability, last verified
+  > All §5.7 fields in `@formgrid/file-export` with a provenance per value (measured, specified, computed, estimate, not sourced).
+- [x] 4.4.2 BOM generated from the model (Parts workspace mode)
+  > Server-side `bom.forRevision`; Parts mode (parts) and Quantities mode (buildings, from the IFC elements); browser-checked.
+- [x] 4.4.3 Unverified/estimated values explicitly flagged
+  > Each value shows its source; mass "computed" from engine volume × engine density, or "not sourced" without a material.
+- [x] 4.4.4 CSV export (plus other verified formats)
+  > RFC 4180 CSV (round-trip tested, commas and quotes) and JSON.
+- [x] 4.4.5 No invented supplier listings, MPNs, prices or availability
+  > Supplier, MPN, price, availability and date are always empty and "not sourced" in generated BOMs (tested).
 
 ### 4.5 Procurement agent & research (§11.6, §18)
 - [ ] 4.5.1 `suppliers` and `partListings` tables with source URL and verification timestamp
@@ -591,9 +600,11 @@
 
 ### Phase 4 Exit Gate
 - [ ] Reference test: simple mechanical assembly
-- [ ] Multi-storey building generated and validated
+- [x] Multi-storey building generated and validated
+  > Two-storey house: built by IfcOpenShell, all areas within 1e-14 m², stair floor to floor; also from the prompt through the live model (smoke:agent).
 - [ ] BOM generated for an assembly, with no fabricated data and estimates flagged
-- [ ] Platform runs fully with Neo4j and Apify turned off
+- [x] Platform runs fully with Neo4j and Apify turned off
+  > Neither is installed or referenced; every live check ran without them.
 
 ---
 
@@ -678,6 +689,42 @@
 
 ---
 
+## Phase 7 — Train mode: learn from existing blueprints (last phase)
+
+**Goal:** A Train workspace mode where users upload existing drawings (house plans first, then mechanical drawings) and the system recreates them as editable FORMGRID designs, then learns from the corrections. Requested 2026-12-25; scheduled last because it builds on every earlier phase (multi-storey BIM, import pipeline, agents, review workflow).
+
+> Ground rules: an ingested drawing is untrusted input; a recreation is a draft until the user confirms it; dimensions come from the drawing's own scale and dimension text, checked by geometry, never from an image generator. "Training" means a curated, verified example set the agents retrieve from and are evaluated against; fine-tuning a model is a separate, optional decision.
+
+### 7.1 Ingestion
+- [ ] 7.1.1 Upload in Train mode: PDF, PNG/JPG scans, SVG, DXF, IFC (type-sniffed, size-limited, sandboxed)
+- [ ] 7.1.2 Vector path: read lines, text and dimensions directly from DXF/SVG/vector PDF
+- [ ] 7.1.3 Raster path: vision-model extraction of walls, openings, room labels and dimension strings, with confidence per item
+- [ ] 7.1.4 Scale detection from the title block or a dimension string; the user confirms the scale
+- [ ] 7.1.5 IFC path: read rooms, walls and openings straight from the model (already authoritative)
+- [ ] 7.1.6 Rights notice: users confirm they may use each uploaded drawing; nothing is shared across accounts by default
+
+### 7.2 Recreation
+- [ ] 7.2.1 Extracted geometry → building specification (rooms, walls, openings, storeys)
+- [ ] 7.2.2 Built with the existing IFC pipeline (same validation as any design)
+- [ ] 7.2.3 Side-by-side overlay of the source drawing and the recreated plan, with deviations listed
+- [ ] 7.2.4 Recreation accuracy metrics: room count, room areas, wall lengths, opening positions vs the source
+- [ ] 7.2.5 Mechanical drawings: orthographic views → part specification (after the building path works)
+
+### 7.3 Corrections and learning
+- [ ] 7.3.1 Users correct the recreation in the building form; the confirmed pair (source drawing, verified spec) is stored
+- [ ] 7.3.2 Example library per account/organisation, with provenance and the user's consent
+- [ ] 7.3.3 Agents retrieve similar confirmed examples when ingesting or designing
+- [ ] 7.3.4 Evaluation set: re-run recreation on held-out examples and track accuracy over time
+- [ ] 7.3.5 Optional: export the verified set for model fine-tuning (explicit opt-in, licensing checked)
+
+### Phase 7 Exit Gate
+- [ ] A scanned single-storey house plan is recreated as an IFC model with room areas within an agreed tolerance of the drawing's own dimensions
+- [ ] A DXF plan is recreated without manual geometry edits
+- [ ] Recreation accuracy is measured on a held-out set and shown in the app
+- [ ] No recreation is presented as verified until a user confirms it
+
+---
+
 ## Cross-cutting checklists (keep checking every phase)
 
 ### X.1 Security (§21)
@@ -759,3 +806,4 @@
 | 2026-12-25 | Phase 1 / 2 | Live smoke run passed; headless browser check (16 checks) passed. Ticked 1.12.2–5, AC6, 2.4.1, 2.5.1, 2.6.7, 2.7.12, 2.10.1–6 and the Phase 2 exit gate. Fixed 4 bugs it found: double GLB rotation, measure readout in metres, reduced motion read once, no route error screen | Claude |
 | 2026-12-25 | Phase 3 | Ticked 41 items incl. 5 of 6 exit-gate items. Open: 3.1.4, 3.4.5, 3.7.2, 3.8.1, prompt-to-IFC exit item | Claude |
 | 2026-12-25 | Phases 1–3 | Model configured (OpenRouter deepseek-v4.1-flash-1214); live AI check 13/13. Ticked 1.11.2–4, 1.11.8, 1.14.1, AC2, AC3, 2.1.3, 3.8.1 and the Phase 3 prompt exit item | Claude |
+| 2026-12-25 | Phase 4 | Ticked 4.1.1–4.1.3, 4.4.1–4.4.5 and 2 of 4 exit-gate items. Added Phase 7 (Train mode). Fixed: a late agent failure could overwrite a finished reply | Claude |

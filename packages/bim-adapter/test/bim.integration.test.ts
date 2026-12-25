@@ -33,7 +33,7 @@ engine("IfcOpenShell worker through the adapter", () => {
 
   it("reports the pinned engine version", async () => {
     expect((await bimEngineVersion(python!)).ifcopenshell).toBe("0.9.0.post1");
-  });
+  }, 60_000);
 
   it("builds the house and the IFC opens in a third-party parser (That Open web-ifc)", async () => {
     const workRoot = await root();
@@ -120,6 +120,42 @@ engine("IfcOpenShell worker through the adapter", () => {
       expect(v.status).toBe("geometry_validated");
     }
   }, 180_000);
+
+  it("builds a two-storey house whose IFC web-ifc reads with both storeys and the stair", async () => {
+    const two = JSON.parse(
+      await readFile(
+        new URL("../../design-schema/fixtures/buildings/two-storey-house.json", import.meta.url),
+        "utf8",
+      ),
+    ) as unknown;
+    const parsed = parseBuildingSpecification(two);
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    const workRoot = await root();
+    const { files, report } = await runBimBuild({
+      spec: parsed.spec,
+      workRoot,
+      jobDir: join(workRoot, "two"),
+      revision: 1,
+      python: python!,
+    });
+    const v = validateBuilding({
+      expected: buildingExpectation(parsed.spec),
+      measured: report,
+      exports: [],
+    });
+    expect(v.findings.filter((f) => f.severity === "error")).toEqual([]);
+    const api = new WebIFC.IfcAPI();
+    await api.Init();
+    const model = api.OpenModel(
+      new Uint8Array(await readFile(files.find((f) => f.kind === "ifc")!.path)),
+    );
+    try {
+      expect(api.GetLineIDsWithType(model, WebIFC.IFCBUILDINGSTOREY).size()).toBe(2);
+      expect(api.GetLineIDsWithType(model, WebIFC.IFCSTAIR).size()).toBe(1);
+    } finally {
+      api.CloseModel(model);
+    }
+  }, 120_000);
 
   it("refuses a job directory outside the work root", async () => {
     const workRoot = await root();

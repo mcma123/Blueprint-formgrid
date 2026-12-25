@@ -194,6 +194,17 @@ describe("buildings (Phase 3)", () => {
       ),
     ).toBe("NO_CHANGE");
 
+    // Quantities (Phase 4 BOM) come from the measured building summary; nothing is sourced.
+    const bom = await alice.query(api.bom.forRevision, { revisionId });
+    expect(bom.bom.kind).toBe("building");
+    expect(bom.bom.rows.find((r) => r.category === "IfcWall")?.quantity.value).toBe(1);
+    expect(
+      bom.bom.rows.every((r) => r.supplier.value === null && r.price.source === "not_sourced"),
+    ).toBe(true);
+    expect(bom.csv.split("\r\n")[0]).toContain("manufacturer_part_number");
+    const bob = await signUp(t, "bob");
+    expect(await errorCode(bob.query(api.bom.forRevision, { revisionId }))).toBe("NOT_FOUND");
+
     const taller = JSON.parse(JSON.stringify(studio)) as typeof studio;
     taller.building.storeys[0]!.height = 3000;
     await alice.mutation(api.specifications.submitBuilding, { projectId, spec: taller });

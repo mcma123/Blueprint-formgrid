@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ROOM_TYPES, type BuildingSpecification } from "./building.js";
+import { ROOM_TYPES, stairRisers, STAIR_RULES, type BuildingSpecification } from "./building.js";
 
 /**
  * Room programme → single-storey floor-plan specification (Phase 3, §11.4).
@@ -22,6 +22,8 @@ export const programmeRoomSchema = z.object({
   type: z.enum(ROOM_TYPES),
   /** Target net-ish area in m²; null → the default for the type. */
   areaM2: z.number().positive().max(400).nullable(),
+  /** 0 ground, 1 upper; null → bedrooms and bathrooms go upstairs in a two-storey house. */
+  storey: z.number().int().min(0).max(1).nullable().default(null),
 });
 export const roomProgrammeSchema = z.object({
   name: z.string().min(1).max(120),
@@ -30,8 +32,11 @@ export const roomProgrammeSchema = z.object({
   exteriorWallMm: z.number().min(100).max(600).nullable(),
   interiorWallMm: z.number().min(50).max(300).nullable(),
   garageCars: z.number().int().min(0).max(3).nullable(),
+  /** 1 or 2 storeys (Phase 4); null → 1. */
+  storeys: z.number().int().min(1).max(2).nullable().default(null),
 });
-export type RoomProgramme = z.infer<typeof roomProgrammeSchema>;
+/** Input type: `storey` and `storeys` may be omitted (both default to null). */
+export type RoomProgramme = z.input<typeof roomProgrammeSchema>;
 
 const PRIVATE = new Set(["bedroom", "bathroom", "toilet", "study", "office"]);
 /** Default target areas (m²), used only when the user gave none; reported as assumptions. */
@@ -122,119 +127,154 @@ function layout(
   reversed: boolean,
   label: string,
 ): ProgrammeLayout {
-  const assumptions: string[] = ["Single storey; rooms dimensioned to wall centrelines; flat roof"];
+  const assumptions: string[] = ["Rooms dimensioned to wall centrelines; flat roof"];
   const te = p.exteriorWallMm ?? 230;
   const ti = p.interiorWallMm ?? 110;
   const height = p.storeyHeightMm ?? 2700;
+  const slab = 200;
+  const storeys = p.storeys ?? 1;
   if (p.exteriorWallMm === null) assumptions.push(`Exterior walls ${te} mm`);
   if (p.interiorWallMm === null) assumptions.push(`Interior walls ${ti} mm`);
   if (p.storeyHeightMm === null) assumptions.push(`Storey height ${height} mm`);
+  assumptions.push(storeys === 2 ? "Two storeys" : "Single storey");
 
-  const rooms = p.rooms.filter((r) => r.type !== "hall");
-  const cars = p.garageCars ?? (rooms.some((r) => r.type === "garage") ? 1 : 0);
-  const programmeRooms = rooms.map((r) =>
-    r.type === "garage" && r.areaM2 === null ? { ...r, areaM2: cars >= 2 ? 36 : 18 } : r,
-  );
-  const pub = programmeRooms.filter((r) => !PRIVATE.has(r.type));
-  const priv = programmeRooms.filter((r) => PRIVATE.has(r.type));
+  const cars = p.garageCars ?? (p.rooms.some((r) => r.type === "garage") ? 1 : 0);
+  const rooms = p.rooms
+    .filter((r) => r.type !== "hall" && r.type !== "stair")
+    .map((r) =>
+      r.type === "garage" && r.areaM2 === null ? { ...r, areaM2: cars >= 2 ? 36 : 18 } : r,
+    );
+  const upstairs = (r: (typeof rooms)[number]) =>
+    storeys === 2 && r.type !== "garage" && (r.storey ?? (PRIVATE.has(r.type) ? 1 : 0)) === 1;
+  if (storeys === 2) assumptions.push("Bedrooms and bathrooms upstairs unless stated otherwise");
+  const ground = rooms.filter((r) => !upstairs(r));
+  const upper = rooms.filter(upstairs);
+  const pub = ground.filter((r) => !PRIVATE.has(r.type));
+  const priv = ground.filter((r) => PRIVATE.has(r.type));
   if (reversed) {
     pub.reverse();
     priv.reverse();
+    upper.reverse();
   }
-  const pubDepth = pub.some((r) => r.type === "garage") ? 6000 : 5000;
+
+  // A two-storey house gets a stair room at the west end of the public band.
+  const rise = (height + slab) / 1000;
+  const risers = stairRisers(rise);
+  const going = 250;
+  const stairLen = risers * going;
+  const STAIR_W = 1000;
+  const STAIR_ROOM_W = 2400;
+  const DOOR_LANDING = 700;
+  let pubDepth = pub.some((r) => r.type === "garage") ? 6000 : 5000;
+  if (storeys === 2) {
+    const need = Math.ceil((stairLen + te / 2 + ti / 2 + 100 + DOOR_LANDING) / 100) * 100;
+    if (need > pubDepth) {
+      pubDepth = need;
+      assumptions.push(`Ground rooms ${pubDepth} mm deep to fit the stair`);
+    }
+    assumptions.push(
+      `Straight stair, ${risers} risers of ${Math.round((rise * 1000) / risers)} mm, ${going} mm goings, 1000 mm wide`,
+    );
+  }
   const privDepth = 4000;
   const ids = new Map<string, number>();
   const pubRooms = band(pub, pubDepth, ids, assumptions);
   const privRooms = band(priv, privDepth, ids, assumptions);
+  const upRooms = band(upper, pubDepth, ids, assumptions);
   const garage = pubRooms.find((r) => r.type === "garage");
   if (garage && cars >= 2) garage.width = Math.max(garage.width, 6000);
-  const width = Math.max(
-    pubRooms.reduce((a, r) => a + r.width, 0),
-    privRooms.reduce((a, r) => a + r.width, 0),
-  );
-  stretch(pubRooms, width);
+  const stairRoom: Placed | null =
+    storeys === 2 ? { id: "stair", name: "Stair", type: "stair", width: STAIR_ROOM_W } : null;
+  const sum = (rs: Placed[]) => rs.reduce((a, r) => a + r.width, 0);
+  const extra = stairRoom ? STAIR_ROOM_W : 0;
+  const width = Math.max(sum(pubRooms) + extra, sum(privRooms), sum(upRooms) + extra);
+  stretch(pubRooms, width - extra);
   stretch(privRooms, width);
+  stretch(upRooms, width - extra);
+  const pubBand = stairRoom ? [stairRoom, ...pubRooms] : pubRooms;
 
-  const hasBoth = pubRooms.length > 0 && privRooms.length > 0;
+  const hasHall = (pubBand.length > 0 && privRooms.length > 0) || storeys === 2;
+  // Bands from south to north; mirrored puts the private band south.
   const bands: { rooms: Placed[]; depth: number; kind: "public" | "private" }[] = [];
-  const first = mirrored
-    ? { rooms: privRooms, depth: privDepth, kind: "private" as const }
-    : { rooms: pubRooms, depth: pubDepth, kind: "public" as const };
-  const second = mirrored
-    ? { rooms: pubRooms, depth: pubDepth, kind: "public" as const }
-    : { rooms: privRooms, depth: privDepth, kind: "private" as const };
-  if (first.rooms.length) bands.push(first);
-  if (second.rooms.length) bands.push(second);
+  const P = { rooms: pubBand, depth: pubDepth, kind: "public" as const };
+  const Q = { rooms: privRooms, depth: privDepth, kind: "private" as const };
+  for (const b of mirrored ? [Q, P] : [P, Q]) if (b.rooms.length) bands.push(b);
+  const hallY = hasHall ? bands[0]!.depth : null;
 
-  const specRooms: BuildingSpecification["building"]["storeys"][number]["rooms"] = [];
-  const openings: BuildingSpecification["building"]["storeys"][number]["openings"] = [];
-  let y = 0;
-  const hallY = hasBoth ? first.depth : null;
-  bands.forEach((b, bi) => {
+  type Rooms = BuildingSpecification["building"]["storeys"][number]["rooms"];
+  type Openings = BuildingSpecification["building"]["storeys"][number]["openings"];
+  const gRooms: Rooms = [];
+  const gOpenings: Openings = [];
+  const uRooms: Rooms = [];
+  const uOpenings: Openings = [];
+  let publicY = 0;
+  let stairs: BuildingSpecification["building"]["stairs"] = [];
+
+  const placeBand = (
+    rs: Placed[],
+    y: number,
+    depth: number,
+    towardHall: "north" | "south" | null,
+    outside: "south" | "north",
+    into: Rooms,
+    ops: Openings,
+    suffix: string,
+  ) => {
     let x = 0;
-    for (const r of b.rooms) {
-      specRooms.push({
-        id: r.id,
-        name: r.name,
-        type: r.type,
-        x,
-        y,
-        width: r.width,
-        depth: b.depth,
-      });
-      const towardHall = bi === 0 ? "north" : "south";
-      const outside = bi === 0 ? "south" : "north";
-      if (hallY !== null) {
+    rs.forEach((r, i) => {
+      const id = r.id + suffix;
+      into.push({ id, name: r.name, type: r.type, x, y, width: r.width, depth });
+      if (towardHall) {
         const dw = r.type === "bathroom" || r.type === "toilet" ? 760 : 900;
-        openings.push({
-          id: `D_${r.id}`,
+        const off = r.type === "stair" ? r.width - dw - 200 : r100((r.width - dw) / 2);
+        ops.push({
+          id: `D_${id}`,
           kind: "door",
-          room: r.id,
+          room: id,
           side: towardHall,
-          offset: r100((r.width - dw) / 2),
+          offset: off,
           width: dw,
           height: 2100,
         });
-      } else if (x > 0) {
-        // One band, no hall: each room opens into its western neighbour.
-        openings.push({
-          id: `D_${r.id}`,
+      } else if (i > 0) {
+        ops.push({
+          id: `D_${id}`,
           kind: "door",
-          room: r.id,
+          room: id,
           side: "west",
-          offset: r100((b.depth - 900) / 2),
+          offset: r100((depth - 900) / 2),
           width: 900,
           height: 2100,
         });
       }
       if (r.type === "garage") {
         const gw = cars >= 2 ? 4800 : 2400;
-        openings.push({
-          id: `GD_${r.id}`,
+        ops.push({
+          id: `GD_${id}`,
           kind: "door",
-          room: r.id,
+          room: id,
           side: outside,
           offset: r100((r.width - gw) / 2),
           width: gw,
           height: 2100,
         });
       } else if (r.type === "bathroom" || r.type === "toilet") {
-        openings.push({
-          id: `W_${r.id}`,
+        ops.push({
+          id: `W_${id}`,
           kind: "window",
-          room: r.id,
+          room: id,
           side: outside,
           offset: r100((r.width - 800) / 2),
           width: 800,
           height: 600,
           sill: 1500,
         });
-      } else if (r.type !== "storage") {
+      } else if (r.type !== "storage" && r.type !== "stair") {
         const ww = Math.min(2400, r100(r.width * 0.4));
-        openings.push({
-          id: `W_${r.id}`,
+        ops.push({
+          id: `W_${id}`,
           kind: "window",
-          room: r.id,
+          room: id,
           side: outside,
           offset: r100((r.width - ww) / 2),
           width: ww,
@@ -243,20 +283,30 @@ function layout(
         });
       }
       x += r.width;
-    }
-    y += b.depth + (bi === 0 && hasBoth ? HALL_DEPTH_MM : 0);
+    });
+  };
+
+  let y = 0;
+  bands.forEach((b, bi) => {
+    const towardHall = hasHall ? (bi === 0 ? "north" : "south") : null;
+    const outside = bi === 0 ? "south" : "north";
+    if (b.kind === "public") publicY = y;
+    placeBand(b.rooms, y, b.depth, towardHall, outside, gRooms, gOpenings, "");
+    y += b.depth + (bi === 0 && hasHall ? HALL_DEPTH_MM : 0);
   });
-  if (hallY !== null) {
-    specRooms.push({
+  // With only a public band and a hall (two storeys), the hall sits north of the band.
+  const hallAt = hallY ?? 0;
+  if (hasHall) {
+    gRooms.push({
       id: "hall",
       name: "Hall",
       type: "hall",
       x: 0,
-      y: hallY,
+      y: hallAt,
       width,
       depth: HALL_DEPTH_MM,
     });
-    openings.push({
+    gOpenings.push({
       id: "D_front",
       kind: "door",
       room: "hall",
@@ -269,18 +319,70 @@ function layout(
       `Hall ${HALL_DEPTH_MM} mm deep across the full width, front door on its east end`,
     );
   } else {
-    // One band only: the front door goes into the first room on the south side.
-    const r0 = specRooms[0]!;
-    openings.push({
+    gOpenings.push({
       id: "D_front",
       kind: "door",
-      room: r0.id,
+      room: gRooms[0]!.id,
       side: "west",
       offset: 600,
       width: 1000,
       height: 2100,
     });
   }
+
+  const specStoreys: BuildingSpecification["building"]["storeys"] = [
+    { id: "gf", name: "Ground floor", elevation: 0, height, rooms: gRooms, openings: gOpenings },
+  ];
+  if (storeys === 2 && stairRoom) {
+    // Upper floor: landing over the hall, stair room over itself, rooms over the public band.
+    const hallNorthOfPublic = hallAt > publicY;
+    const towardHall = hallNorthOfPublic ? "north" : "south";
+    const outside = hallNorthOfPublic ? "south" : "north";
+    placeBand(
+      [stairRoom, ...upRooms],
+      publicY,
+      pubDepth,
+      towardHall,
+      outside,
+      uRooms,
+      uOpenings,
+      "_1",
+    );
+    uRooms.push({
+      id: "landing",
+      name: "Landing",
+      type: "hall",
+      x: 0,
+      y: hallAt,
+      width,
+      depth: HALL_DEPTH_MM,
+    });
+    const sx = r100(te / 2 + 100);
+    const sy = hallNorthOfPublic
+      ? publicY + pubDepth - ti / 2 - DOOR_LANDING - stairLen
+      : publicY + ti / 2 + DOOR_LANDING;
+    stairs = [
+      {
+        id: "S1",
+        from: "gf",
+        to: "l1",
+        x: sx,
+        y: sy,
+        width: STAIR_W,
+        length: stairLen,
+        direction: hallNorthOfPublic ? "south" : "north",
+      },
+    ];
+    specStoreys.push({
+      id: "l1",
+      name: "First floor",
+      elevation: height + slab,
+      height,
+      rooms: uRooms,
+      openings: uOpenings,
+    });
+  }
+  void STAIR_RULES;
   assumptions.push(`Layout: ${label}`);
   const spec: BuildingSpecification = {
     schemaVersion: "1.0",
@@ -290,11 +392,10 @@ function layout(
     building: {
       name: p.name,
       walls: { exteriorThickness: te, interiorThickness: ti },
-      slab: { thickness: 200 },
+      slab: { thickness: slab },
       roof: { kind: "flat", thickness: 250, overhang: 300 },
-      storeys: [
-        { id: "gf", name: "Ground floor", elevation: 0, height, rooms: specRooms, openings },
-      ],
+      storeys: specStoreys,
+      stairs,
     },
     requirements: [],
     assumptions,

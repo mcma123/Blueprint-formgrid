@@ -120,6 +120,9 @@ export const applyTurn = internalMutation({
     const project = await ctx.db.get(projectId);
     const reply = await ctx.db.get(replyId);
     if (!project || !reply) return;
+    // A reply is answered once: a late result (for example a slow failure) never overwrites
+    // a reply that already completed or failed.
+    if (reply.status !== "pending") return;
     if (!parsed.success) {
       await ctx.db.patch(replyId, {
         status: "error",

@@ -21,6 +21,8 @@ export interface BuildingExpectation {
   }[];
   /** Outer extent of everything built (walls, slab, roof incl. overhang), metres. */
   bbox: { min: [number, number, number]; max: [number, number, number] };
+  /** Flights between storeys: they must run exactly from floor level to the floor above. */
+  stairs?: { id: string; zMinM: number; zMaxM: number }[] | undefined;
 }
 
 /** The parts of the worker's report these checks read (structural; no package dependency). */
@@ -44,6 +46,9 @@ export interface MeasuredBuilding {
   materials: Record<string, string | null>;
   bboxMinM: number[];
   bboxMaxM: number[];
+  stairs?:
+    | { specId: string | null; zMinM: number; zMaxM: number; risers?: number | null | undefined }[]
+    | undefined;
 }
 
 export interface BuildingValidationInput {
@@ -232,6 +237,26 @@ export function validateBuilding(input: BuildingValidationInput): DesignValidati
         },
   );
 
+  if (e.stairs?.length || m.stairs?.length) {
+    const problems: string[] = [];
+    for (const x of e.stairs ?? []) {
+      const st = (m.stairs ?? []).find((y) => y.specId === x.id);
+      if (!st) problems.push(`${x.id}: no IfcStair`);
+      else if (Math.abs(st.zMinM - x.zMinM) > tolL || Math.abs(st.zMaxM - x.zMaxM) > tolL)
+        problems.push(
+          `${x.id}: runs ${fmt(st.zMinM)}…${fmt(st.zMaxM)} m, expected ${fmt(x.zMinM)}…${fmt(x.zMaxM)} m`,
+        );
+    }
+    add(
+      problems.length
+        ? { check: "stairs", severity: "error", message: problems.join("; ") }
+        : {
+            check: "stairs",
+            severity: "info",
+            message: `${e.stairs?.length ?? 0} stair(s) run from floor level to the floor above (${(m.stairs ?? []).map((x) => `${x.risers ?? "?"} risers`).join(", ")}); voids cut through the upper slab`,
+          },
+    );
+  }
   const noMaterial = Object.entries(m.materials)
     .filter(([, v]) => !v)
     .map(([k]) => k);

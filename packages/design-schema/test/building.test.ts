@@ -21,6 +21,63 @@ const parsed = (name: string): BuildingSpecification => {
   return r.spec;
 };
 
+describe("multi-storey buildings (Phase 4)", () => {
+  const twoStorey = () => {
+    const s = fixture("single-room.json") as BuildingSpecification;
+    s.building.storeys.push({
+      id: "l1",
+      name: "First floor",
+      elevation: 2900,
+      height: 2700,
+      rooms: [
+        { id: "up", name: "Upper room", type: "bedroom", x: 0, y: 0, width: 5000, depth: 4000 },
+      ],
+      openings: [],
+    });
+    s.building.stairs = [
+      {
+        id: "S1",
+        from: "gf",
+        to: "l1",
+        x: 300,
+        y: 300,
+        width: 1000,
+        length: 3600,
+        direction: "north",
+      },
+    ];
+    return s;
+  };
+
+  it("accepts a stacked storey with a stair, and the void reduces the upper room", () => {
+    const r = parseBuildingSpecification(twoStorey());
+    expect(r.ok, JSON.stringify(r.ok ? "" : r.issues)).toBe(true);
+    if (!r.ok) return;
+    const by = Object.fromEntries(expectedBuildingAreas(r.spec).rooms.map((x) => [x.id, x.netM2]));
+    expect(by.room).toBeCloseTo(18.24, 9);
+    // 16 risers of 181 mm; the 1.0 × 3.6 m void sits fully inside the upper room's net area.
+    expect(by.up).toBeCloseTo(18.24 - 3.6, 9);
+  });
+
+  it("enforces stacking, support and stair rules", () => {
+    const high = twoStorey();
+    high.building.storeys[1]!.elevation = 3100;
+    expect(issues(high)).toContain("must sit at elevation 2900");
+    const over = twoStorey();
+    over.building.storeys[1]!.rooms[0]!.width = 6000;
+    expect(issues(over)).toContain("not fully over the storey below");
+    const short = twoStorey();
+    short.building.stairs[0]!.length = 3000;
+    expect(issues(short)).toContain("16 risers need a run of at least 3.52 m");
+    const narrow = twoStorey();
+    narrow.building.stairs[0]!.width = 700;
+    expect(issues(narrow)).toContain("at least 0.8 m wide");
+    const outside = twoStorey();
+    outside.building.stairs[0]!.x = 4500;
+    expect(issues(outside)).toContain("must lie inside one room");
+  });
+});
+
 describe("building specification", () => {
   it("accepts the three reference fixtures", () => {
     for (const f of ["single-room.json", "single-storey-openings.json", "three-bedroom-house.json"])
@@ -71,7 +128,8 @@ describe("building specification", () => {
 
     const two = clone();
     two.building.storeys.push({ ...st(two), id: "l1", name: "Level 1", elevation: 3000 });
-    expect(issues(two)).toContain("Phase 4");
+    expect(issues(two)).toContain("used on more than one storey");
+    expect(issues(two)).toContain("must sit at elevation 2900");
 
     const walls = clone();
     walls.building.walls.interiorThickness = 300;

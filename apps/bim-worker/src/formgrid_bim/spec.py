@@ -73,6 +73,24 @@ class Beam:
     depth: float
 
 
+@dataclass(frozen=True)
+class Stair:
+    id: str
+    from_storey: str
+    to_storey: str
+    x: float
+    y: float
+    width: float
+    length: float
+    direction: str  # walking up: north | south | east | west
+
+    @property
+    def box(self) -> tuple[float, float, float, float]:
+        if self.direction in ("north", "south"):
+            return (self.x, self.y, round(self.x + self.width, 9), round(self.y + self.length, 9))
+        return (self.x, self.y, round(self.x + self.length, 9), round(self.y + self.width, 9))
+
+
 @dataclass
 class Storey:
     id: str
@@ -97,6 +115,7 @@ class Building:
     roof: float
     roof_overhang: float
     materials: dict[str, str]
+    stairs: list[Stair] = field(default_factory=list)
 
 
 DEFAULT_MATERIALS = {
@@ -200,6 +219,27 @@ def parse(raw: dict[str, Any]) -> Building:
     if not storeys:
         raise SpecError("a building needs at least one storey")
     roof = b.get("roof", {}) or {}
+    stairs = []
+    for st in b.get("stairs", []) or []:
+        d = _get(st, "direction", "stair")
+        if d not in SIDES:
+            raise SpecError(f"stair {st.get('id')!r}: bad direction")
+        stairs.append(
+            Stair(
+                id=_ident(_get(st, "id", "stair"), "stair.id"),
+                from_storey=_ident(_get(st, "from", "stair"), "stair.from"),
+                to_storey=_ident(_get(st, "to", "stair"), "stair.to"),
+                x=m(_get(st, "x", "stair"), "stair.x"),
+                y=m(_get(st, "y", "stair"), "stair.y"),
+                width=m(_get(st, "width", "stair"), "stair.width"),
+                length=m(_get(st, "length", "stair"), "stair.length"),
+                direction=d,
+            )
+        )
+    ids = {s.id for s in storeys}
+    for st in stairs:
+        if st.from_storey not in ids or st.to_storey not in ids:
+            raise SpecError(f"stair {st.id!r} connects unknown storeys")
     return Building(
         project_name=str(raw.get("name", "Building"))[:120],
         building_name=str(b.get("name", raw.get("name", "Building")))[:120],
@@ -212,4 +252,5 @@ def parse(raw: dict[str, Any]) -> Building:
         roof=m(roof["thickness"], "roof.thickness") if roof.get("thickness") is not None else 0.25,
         roof_overhang=m(roof["overhang"], "roof.overhang") if roof.get("overhang") is not None else 0.0,
         materials={**DEFAULT_MATERIALS, **{k: str(v)[:80] for k, v in (b.get("materials") or {}).items()}},
+        stairs=stairs,
     )

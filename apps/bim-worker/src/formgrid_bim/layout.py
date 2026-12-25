@@ -105,10 +105,12 @@ def walls_for(storey: Storey, exterior_t: float, interior_t: float) -> list[Wall
     return walls
 
 
-def net_space(room: Room, walls: list[WallLine]) -> Polygon:
-    """The room rectangle minus the wall bodies around it (the IfcSpace footprint)."""
+def net_space(room: Room, walls: list[WallLine], voids: list[Polygon] | None = None) -> Polygon:
+    """The room rectangle minus the wall bodies around it and any stair void in its floor
+    (the IfcSpace footprint)."""
     cut = room_box = box(*room.box)
     near = [w.footprint() for w in walls if w.footprint().intersects(room_box)]
+    near += [v for v in voids or [] if v.intersects(room_box)]
     if near:
         cut = room_box.difference(unary_union(near))
     if not isinstance(cut, Polygon) or cut.area <= EPS:

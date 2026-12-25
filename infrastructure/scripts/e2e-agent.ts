@@ -21,10 +21,11 @@ const password = randomBytes(18).toString("base64url");
 const signUp = await c.mutation(api.auth.signUpWithUsernamePassword, { username, password });
 if (signUp.status !== "complete") throw new Error("sign-up failed");
 c.setAuth(signUp.tokens.accessToken);
-// Access tokens are short-lived; this run takes minutes, so sign in again every 3 minutes.
+// Access tokens are short-lived; this run takes minutes, so every call refreshes the
+// session when it is older than a minute.
 let authedAt = Date.now();
 async function keepAuth() {
-  if (Date.now() - authedAt < 180_000) return;
+  if (Date.now() - authedAt < 60_000) return;
   const r = await new ConvexHttpClient(url).mutation(api.auth.signInWithUsernamePassword, {
     username,
     password,
@@ -33,6 +34,21 @@ async function keepAuth() {
   c.setAuth(r.tokens.accessToken);
   authedAt = Date.now();
 }
+const rawQuery = c.query.bind(c);
+const rawMutation = c.mutation.bind(c);
+const rawAction = c.action.bind(c);
+c.query = (async (...a: unknown[]) => {
+  await keepAuth();
+  return (rawQuery as (...x: unknown[]) => Promise<unknown>)(...a);
+}) as typeof c.query;
+c.mutation = (async (...a: unknown[]) => {
+  await keepAuth();
+  return (rawMutation as (...x: unknown[]) => Promise<unknown>)(...a);
+}) as typeof c.mutation;
+c.action = (async (...a: unknown[]) => {
+  await keepAuth();
+  return (rawAction as (...x: unknown[]) => Promise<unknown>)(...a);
+}) as typeof c.action;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function ask(projectId: Id<"projects">, content: string) {
@@ -94,6 +110,43 @@ if (h.reply.jobId) {
     `bedrooms ${beds}, garage ${garage?.netAreaM2.toFixed(2)} m²`,
   );
 }
+
+// ── Phase 4: a house with an upstairs ──
+const tall = await c.mutation(api.projects.create, {
+  name: "AI two-storey",
+  category: "architectural",
+});
+const t2 = await ask(
+  tall,
+  "Design a house with three bedrooms and a bathroom upstairs, and a living room, kitchen and double garage downstairs.",
+);
+console.log(
+  `  agent (${t2.seconds.toFixed(1)} s): ${t2.reply.content.slice(0, 220).replace(/\s+/g, " ")}`,
+);
+if (t2.reply.error)
+  console.log(`  error: ${t2.reply.error.code} ${t2.reply.error.message.slice(0, 300)}`);
+if (t2.reply.jobId) {
+  const j = await waitJob(t2.reply.jobId);
+  const rev = j.revisionId ? await c.query(api.revisions.get, { revisionId: j.revisionId }) : null;
+  const up = rev?.building?.spaces.filter((x) => x.storey === "First floor") ?? [];
+  check(
+    rev?.validationStatus === "geometry_validated" &&
+      rev.building?.storeys.length === 2 &&
+      (rev.building.counts.IfcStair ?? 0) === 1,
+    "upstairs prompt → two-storey IFC with a stair, validated",
+    `${rev?.building?.storeys.length} storeys, ${rev?.building?.counts.IfcStair ?? 0} stair, ${rev?.validationStatus}`,
+  );
+  check(
+    up.filter((x) => x.type === "bedroom").length === 3,
+    "the three bedrooms are upstairs",
+    up.map((x) => x.name).join(", "),
+  );
+} else
+  check(
+    false,
+    "upstairs prompt → two-storey IFC with a stair, validated",
+    t2.reply.content.slice(0, 120),
+  );
 
 // ── Part: the Phase 1 demo prompt, then a dimensional change (Phase 2) ──
 const pi = await c.mutation(api.projects.create, {

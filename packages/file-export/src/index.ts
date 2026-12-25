@@ -1,7 +1,5 @@
 /**
- * @formgrid/file-export: Export records and format registry: only formats verified end to end are advertised.
- *
- * Not implemented yet: scheduled for Phase 1 (1.13) / Phase 2 (2.9) (see "phases checker.md").
- * Kept empty on purpose so nothing pretends to work before it does.
+ * @formgrid/file-export: export records and formats verified end to end.
+ * Phase 4: bill of materials (CSV and JSON) generated from a revision's measurements.
  */
-export {};
+export * from "./bom.js";

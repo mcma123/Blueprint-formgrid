@@ -197,6 +197,31 @@ check(
   "revision 1 restored as revision 3 with the identical IFC",
 );
 
+// ── Phase 4: two storeys with a stair ──
+const two = await build("Two-storey house", "two-storey-house.json");
+const tr = two.rev;
+const tm = tr ? areasMatch(two.spec, tr) : { ok: false, worst: NaN };
+const stairCheck = tr?.validation?.findings.find((f) => f.check === "stairs");
+check(
+  tr?.validationStatus === "geometry_validated" && tr.building?.storeys.length === 2,
+  "two-storey house built and geometry validated",
+  `${tr?.building?.storeys.map((x) => `${x.name} @ ${x.elevationM} m`).join(", ")}; ${two.seconds.toFixed(1)} s`,
+);
+check(
+  tm.ok,
+  "two storeys: every room area matches (stair void taken out upstairs)",
+  `worst ${tm.worst.toExponential(2)} m²`,
+);
+check(
+  stairCheck?.severity === "info",
+  "stair runs floor to floor, void through the upper slab",
+  stairCheck?.message,
+);
+check(
+  (tr?.artifacts.filter((x) => x.kind === "plan_svg").length ?? 0) === 2,
+  "one floor plan per storey",
+);
+
 // Deterministic gate and isolation.
 const bad = JSON.parse(JSON.stringify(fixture("single-storey-openings.json"))) as {
   building: { storeys: { rooms: { x: number }[] }[] };

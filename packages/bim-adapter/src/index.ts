@@ -97,6 +97,18 @@ export const bimReportSchema = z.object({
       volumeM3: num,
     }),
   ),
+  stairs: z
+    .array(
+      z.object({
+        specId: z.string().nullable(),
+        name: z.string(),
+        storey: z.string(),
+        zMinM: num,
+        zMaxM: num,
+        risers: num.nullable().optional(),
+      }),
+    )
+    .default([]),
   bboxMinM: z.array(num).length(3),
   bboxMaxM: z.array(num).length(3),
   physicalVolumeM3: num,

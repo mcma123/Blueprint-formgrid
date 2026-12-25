@@ -53,3 +53,20 @@
   message until then.
 - Proposal cards (approve a diff first) exist for part edits only; building edits from the agent are
   queued directly as rebuilds and stay restorable.
+
+## Addendum (Phase 4, 2026-12-25): storeys, stairs and quantities
+
+- **Storeys stack exactly:** an upper storey sits at the storey below + its clear height + the slab, and
+  every upper room must lie over the storey below (checked by the backend before any job). Up to 4
+  storeys in the schema; the room-programme layout produces 1 or 2.
+- **Stairs are straight flights between consecutive storeys**, inside one room on each storey, with
+  risers ≤ 190 mm, goings ≥ 220 mm and width ≥ 0.8 m (deterministic rules in `building.ts`). The worker
+  builds an `IfcStair` (stepped solid) on the lower storey and an `IfcOpeningElement` voiding the
+  upper slab; the void is taken out of the upper room's floor area on both sides of the check.
+- **Roofs** cover every part of a storey with nothing above it (eaves included).
+- **Two-storey layout:** ground floor = public band + hall + a 2.4 m stair room; upper floor = stair
+  room over itself, landing over the hall, upstairs rooms over the public band, so the upper footprint
+  always lies within the ground floor.
+- **Quantities / BOM** (`@formgrid/file-export`, `bom.forRevision`): generated on the server from the
+  revision's measurements; every value carries its provenance; manufacturer, part number, supplier,
+  price and availability are never filled without a sourcing step and stay "not sourced".

@@ -78,6 +78,7 @@ export function BuildingForm({
   useEffect(() => setDraft(initial ? clone(initial) : null), [initial]);
   const [json, setJson] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [si, setSi] = useState(0);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   const check = useMemo(() => (draft ? parseBuildingSpecification(draft) : null), [draft]);
@@ -105,7 +106,8 @@ export function BuildingForm({
     );
   }
   const u = draft.units;
-  const st = draft.building.storeys[0]!;
+  const sIdx = Math.min(si, draft.building.storeys.length - 1);
+  const st = draft.building.storeys[sIdx]!;
   const edit = (f: (d: Draft) => void) =>
     setDraft((d) => {
       const n = clone(d!);
@@ -161,7 +163,7 @@ export function BuildingForm({
               [
                 "Storey height",
                 st.height,
-                (d: Draft, v: number) => (d.building.storeys[0]!.height = v),
+                (d: Draft, v: number) => (d.building.storeys[sIdx]!.height = v),
               ],
               [
                 "Slab",
@@ -221,15 +223,68 @@ export function BuildingForm({
       </section>
 
       <section>
+        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Storeys">
+          {draft.building.storeys.map((x, i) => (
+            <button
+              key={x.id}
+              role="tab"
+              aria-selected={i === sIdx}
+              onClick={() => setSi(i)}
+              className={cn(
+                "label-tech border px-2 py-1 text-[9.5px]",
+                i === sIdx
+                  ? "border-[var(--ws-accent)] text-[var(--ws-text)]"
+                  : "border-[var(--ws-border)] text-[var(--ws-muted)]",
+              )}
+            >
+              {x.name} · {x.elevation} {u}
+            </button>
+          ))}
+          {draft.building.storeys.length < 4 && (
+            <button
+              onClick={() =>
+                edit((d) => {
+                  // A new storey copies the top storey's rooms, at the stacking elevation.
+                  const top = d.building.storeys.reduce((a, b) =>
+                    b.elevation > a.elevation ? b : a,
+                  );
+                  const n = d.building.storeys.length;
+                  const slab =
+                    d.building.slab?.thickness ??
+                    (d.units === "m" ? 0.2 : d.units === "cm" ? 20 : 200);
+                  d.building.storeys.push({
+                    id: `l${n}`,
+                    name: `Level ${n}`,
+                    elevation: +(top.elevation + top.height + slab).toFixed(6),
+                    height: top.height,
+                    rooms: top.rooms.map((r) => ({ ...r, id: `${r.id}_${n}` })),
+                    openings: [],
+                  });
+                  setSi(n);
+                })
+              }
+              className="label-tech border border-dashed border-[var(--ws-border)] px-2 py-1 text-[9.5px] text-[var(--ws-muted)] hover:text-[var(--ws-text)]"
+            >
+              + Add storey above
+            </button>
+          )}
+        </div>
+        <p className="mt-1 text-[10.5px] text-[var(--ws-muted)]">
+          Upper storeys sit at the storey below + its height + slab and must fit over it. Stairs (
+          {draft.building.stairs?.length ?? 0}) are edited as JSON below.
+        </p>
+      </section>
+
+      <section>
         <div className="flex items-center justify-between">
           <p className="label-tech text-[9.5px] text-[var(--ws-muted)]">
-            Rooms (to wall centrelines; x east, y north)
+            Rooms on {st.name} (to wall centrelines; x east, y north)
           </p>
           <button
             aria-label="Add room"
             onClick={() =>
               edit((d) => {
-                const rs = d.building.storeys[0]!.rooms;
+                const rs = d.building.storeys[sIdx]!.rooms;
                 const maxX = Math.max(...rs.map((r) => r.x + r.width));
                 const n = rs.length + 1;
                 rs.push({
@@ -261,7 +316,7 @@ export function BuildingForm({
                 aria-label="Room id"
                 value={r.id}
                 onChange={(e) =>
-                  edit((d) => (d.building.storeys[0]!.rooms[i]!.id = e.target.value))
+                  edit((d) => (d.building.storeys[sIdx]!.rooms[i]!.id = e.target.value))
                 }
                 className="data w-16 border border-[var(--ws-border)] bg-[var(--ws-raised)] px-1 py-1 text-[11px]"
               />
@@ -269,7 +324,7 @@ export function BuildingForm({
                 aria-label="Room name"
                 value={r.name}
                 onChange={(e) =>
-                  edit((d) => (d.building.storeys[0]!.rooms[i]!.name = e.target.value))
+                  edit((d) => (d.building.storeys[sIdx]!.rooms[i]!.name = e.target.value))
                 }
                 className="w-28 border border-[var(--ws-border)] bg-[var(--ws-raised)] px-1 py-1 text-[11.5px]"
               />
@@ -279,7 +334,7 @@ export function BuildingForm({
                 onChange={(e) =>
                   edit(
                     (d) =>
-                      (d.building.storeys[0]!.rooms[i]!.type = e.target
+                      (d.building.storeys[sIdx]!.rooms[i]!.type = e.target
                         .value as (typeof ROOM_TYPES)[number]),
                   )
                 }
@@ -296,13 +351,15 @@ export function BuildingForm({
                   width="w-16"
                   value={r[k]}
                   onChange={(v) =>
-                    edit((d) => ((d.building.storeys[0]!.rooms[i]![k] as number | undefined) = v))
+                    edit(
+                      (d) => ((d.building.storeys[sIdx]!.rooms[i]![k] as number | undefined) = v),
+                    )
                   }
                 />
               ))}
               <button
                 aria-label={`Remove room ${r.id}`}
-                onClick={() => edit((d) => d.building.storeys[0]!.rooms.splice(i, 1))}
+                onClick={() => edit((d) => d.building.storeys[sIdx]!.rooms.splice(i, 1))}
                 className="text-[var(--ws-muted)] hover:text-err"
               >
                 <Trash2 size={13} />
@@ -326,11 +383,11 @@ export function BuildingForm({
             aria-label="Add opening"
             onClick={() =>
               edit((d) => {
-                const os = d.building.storeys[0]!.openings;
+                const os = d.building.storeys[sIdx]!.openings;
                 os.push({
                   id: `W${os.length + 1}`,
                   kind: "window",
-                  room: d.building.storeys[0]!.rooms[0]!.id,
+                  room: d.building.storeys[sIdx]!.rooms[0]!.id,
                   side: "south",
                   offset: 500,
                   width: 1200,
@@ -357,7 +414,7 @@ export function BuildingForm({
                 aria-label="Opening id"
                 value={o.id}
                 onChange={(e) =>
-                  edit((d) => (d.building.storeys[0]!.openings[i]!.id = e.target.value))
+                  edit((d) => (d.building.storeys[sIdx]!.openings[i]!.id = e.target.value))
                 }
                 className="data w-12 border border-[var(--ws-border)] bg-[var(--ws-raised)] px-1 py-1 text-[11px]"
               />
@@ -367,7 +424,7 @@ export function BuildingForm({
                 onChange={(e) =>
                   edit(
                     (d) =>
-                      (d.building.storeys[0]!.openings[i]!.kind = e.target.value as
+                      (d.building.storeys[sIdx]!.openings[i]!.kind = e.target.value as
                         "door" | "window"),
                   )
                 }
@@ -380,7 +437,7 @@ export function BuildingForm({
                 aria-label="Room"
                 value={o.room}
                 onChange={(e) =>
-                  edit((d) => (d.building.storeys[0]!.openings[i]!.room = e.target.value))
+                  edit((d) => (d.building.storeys[sIdx]!.openings[i]!.room = e.target.value))
                 }
                 className="border border-[var(--ws-border)] bg-[var(--ws-raised)] px-1 py-1 text-[11px]"
               >
@@ -396,7 +453,7 @@ export function BuildingForm({
                 onChange={(e) =>
                   edit(
                     (d) =>
-                      (d.building.storeys[0]!.openings[i]!.side = e.target
+                      (d.building.storeys[sIdx]!.openings[i]!.side = e.target
                         .value as (typeof SIDES)[number]),
                   )
                 }
@@ -414,7 +471,7 @@ export function BuildingForm({
                   value={o[k]}
                   onChange={(v) =>
                     edit((d) => {
-                      const x = d.building.storeys[0]!.openings[i]!;
+                      const x = d.building.storeys[sIdx]!.openings[i]!;
                       if (v === undefined && k === "sill") delete x.sill;
                       else (x[k] as number | undefined) = v;
                     })
@@ -423,7 +480,7 @@ export function BuildingForm({
               ))}
               <button
                 aria-label={`Remove opening ${o.id}`}
-                onClick={() => edit((d) => d.building.storeys[0]!.openings.splice(i, 1))}
+                onClick={() => edit((d) => d.building.storeys[sIdx]!.openings.splice(i, 1))}
                 className="text-[var(--ws-muted)] hover:text-err"
               >
                 <Trash2 size={13} />

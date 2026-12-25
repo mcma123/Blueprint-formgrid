@@ -23,7 +23,7 @@ import ifcopenshell.api.spatial
 import ifcopenshell.api.unit
 import ifcopenshell.util.placement
 import numpy as np
-from shapely.geometry import Polygon
+from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
 from .layout import WallLine, footprint, net_space, place_opening, walls_for
@@ -147,9 +147,13 @@ def build(b: Building) -> Built:
         ops(api.material.assign_material, products=[product], type="IfcMaterial", material=mats[key])
 
     built = Built(file=f, operations=ops.log)
-    top = max(b.storeys, key=lambda s: s.elevation)
+    ordered = sorted(b.storeys, key=lambda s: s.elevation)
+    above = {s.id: (ordered[i + 1] if i + 1 < len(ordered) else None) for i, s in enumerate(ordered)}
+    storey_entity: dict[str, Any] = {}
+    slab_entity: dict[str, Any] = {}
     for s in b.storeys:
         storey = ops(api.root.create_entity, ifc_class="IfcBuildingStorey", name=s.name)
+        storey_entity[s.id] = storey
         ops(api.attribute.edit_attributes, product=storey, attributes={"Elevation": s.elevation})
         ops(api.aggregate.assign_object, relating_object=building, products=[storey])
         _source(ops, storey, SpecId=s.id)
@@ -183,7 +187,8 @@ def build(b: Building) -> Built:
             wall_entity[w.name] = wall
 
         for room in s.rooms:
-            poly = net_space(room, walls)
+            voids = [box(*st.box) for st in b.stairs if st.to_storey == s.id]
+            poly = net_space(room, walls, voids)
             built.planned_space_areas[room.id] = poly.area
             space = ops(api.root.create_entity, ifc_class="IfcSpace", name=room.name, predefined_type="INTERNAL")
             ops(api.attribute.edit_attributes, product=space, attributes={"LongName": room.type})
@@ -259,6 +264,7 @@ def build(b: Building) -> Built:
         ops(api.spatial.assign_container, relating_structure=storey, products=[slab])
         material(slab, "slab")
         _qto(ops, slab, "Qto_SlabBaseQuantities", Width=b.slab, GrossArea=slab_poly.area)
+        slab_entity[s.id] = slab
 
         for c in s.columns:
             col = ops(api.root.create_entity, ifc_class="IfcColumn", name=f"Column {c.id}", predefined_type="COLUMN")
@@ -278,10 +284,59 @@ def build(b: Building) -> Built:
             material(beam, "structure")
             _source(ops, beam, SpecId=bm.id)
 
-        if s is top:
-            roof_poly = unary_union([fp]).buffer(b.exterior_wall / 2 + b.roof_overhang, join_style="mitre")
-            roof = ops(api.root.create_entity, ifc_class="IfcRoof", name="Roof", predefined_type="FLAT_ROOF")
-            _extruded(ops, body, roof, roof_poly, s.elevation + s.height, b.roof)
+        # Flat roof over every part of this storey that has no storey above it.
+        roof_poly = fp.buffer(b.exterior_wall / 2 + b.roof_overhang, join_style="mitre")
+        up = above[s.id]
+        if up is not None:
+            roof_poly = roof_poly.difference(footprint(up.rooms).buffer(b.exterior_wall / 2, join_style="mitre"))
+        pieces = [g for g in getattr(roof_poly, "geoms", [roof_poly]) if g.area > 1e-6]
+        for k, piece in enumerate(pieces):
+            name = "Roof" if up is None else f"Roof over {s.name}" + (f" {k + 1}" if len(pieces) > 1 else "")
+            roof = ops(api.root.create_entity, ifc_class="IfcRoof", name=name, predefined_type="FLAT_ROOF")
+            _extruded(ops, body, roof, piece, s.elevation + s.height, b.roof)
             ops(api.spatial.assign_container, relating_structure=storey, products=[roof])
             material(roof, "roof")
+
+    by_id = {s.id: s for s in b.storeys}
+    for st in b.stairs:
+        lo, hi = by_id[st.from_storey], by_id[st.to_storey]
+        _stair(ops, body, st, lo.elevation, hi.elevation, storey_entity[lo.id], mats["slab"])
+        # The flight arrives through a void in the upper floor slab.
+        void = ops(api.root.create_entity, ifc_class="IfcOpeningElement", name=f"Stair void {st.id}")
+        _extruded(ops, body, void, box(*st.box), hi.elevation - b.slab - 0.1, b.slab + 0.2)
+        ops(api.feature.add_feature, feature=void, element=slab_entity[hi.id])
     return built
+
+
+def _stair(ops: Ops, body: Any, st: Any, z0: float, z1: float, storey: Any, material: Any) -> None:
+    """A straight flight as a stepped solid: profile in the vertical plane of travel, extruded
+    across the stair width. Risers within 190 mm (the spec rule), equal goings."""
+    from ifcopenshell.util.shape_builder import ShapeBuilder
+
+    rise = z1 - z0
+    n = max(1, int(np.ceil(rise / 0.19 - 1e-9)))
+    r, g = rise / n, st.length / n
+    pts = [(0.0, 0.0)]
+    for i in range(n):
+        pts += [(i * g, (i + 1) * r), ((i + 1) * g, (i + 1) * r)]
+    pts += [(st.length, rise - 0.2), (0.0, 0.0)]
+    pts = pts[:-1]
+    x0, y0, x1, y1 = st.box
+    run, start = {
+        "north": ((0.0, 1.0, 0.0), (x0, y0)),
+        "south": ((0.0, -1.0, 0.0), (x1, y1)),
+        "east": ((1.0, 0.0, 0.0), (x0, y1)),
+        "west": ((-1.0, 0.0, 0.0), (x1, y0)),
+    }[st.direction]
+    across = tuple(float(v) for v in np.cross(run, (0.0, 0.0, 1.0)))  # local z: x × up
+    sb = ShapeBuilder(ops.f)
+    profile = sb.profile(sb.polyline([(float(a), float(b)) for a, b in pts], closed=True))
+    solid = sb.extrude(profile, magnitude=st.width, position=(start[0], start[1], z0), position_z_axis=across, position_x_axis=run)
+    rep = sb.get_representation(body, [solid])
+    stair = ops(api.root.create_entity, ifc_class="IfcStair", name=f"Stair {st.id}", predefined_type="STRAIGHT_RUN_STAIR")
+    ops.log.append({"op": "shape_builder.extrude", "args": {"product": _summ(stair), "risers": n, "riser": round(r, 6), "going": round(g, 6)}, "result": _summ(rep)})
+    ops(api.geometry.edit_object_placement, product=stair, matrix=np.eye(4))
+    ops(api.geometry.assign_representation, product=stair, representation=rep)
+    ops(api.spatial.assign_container, relating_structure=storey, products=[stair])
+    ops(api.material.assign_material, products=[stair], type="IfcMaterial", material=material)
+    _source(ops, stair, SpecId=st.id, Risers=n, RiserM=round(r, 6), GoingM=round(g, 6))

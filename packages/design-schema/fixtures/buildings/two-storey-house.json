@@ -1,0 +1,329 @@
+{
+  "schemaVersion": "1.0",
+  "projectType": "architectural",
+  "name": "Two-storey house with double garage",
+  "units": "mm",
+  "building": {
+    "name": "Two-storey house with double garage",
+    "walls": {
+      "exteriorThickness": 230,
+      "interiorThickness": 110
+    },
+    "slab": {
+      "thickness": 200
+    },
+    "roof": {
+      "kind": "flat",
+      "thickness": 250,
+      "overhang": 300
+    },
+    "storeys": [
+      {
+        "id": "gf",
+        "name": "Ground floor",
+        "elevation": 0,
+        "height": 2700,
+        "rooms": [
+          {
+            "id": "stair",
+            "name": "Stair",
+            "type": "stair",
+            "x": 0,
+            "y": 0,
+            "width": 2400,
+            "depth": 6000
+          },
+          {
+            "id": "living1",
+            "name": "Living room",
+            "type": "living",
+            "x": 2400,
+            "y": 0,
+            "width": 4700,
+            "depth": 6000
+          },
+          {
+            "id": "kitchen1",
+            "name": "Kitchen and dining",
+            "type": "kitchen",
+            "x": 7100,
+            "y": 0,
+            "width": 3300,
+            "depth": 6000
+          },
+          {
+            "id": "garage1",
+            "name": "Double garage",
+            "type": "garage",
+            "x": 10400,
+            "y": 0,
+            "width": 6000,
+            "depth": 6000
+          },
+          {
+            "id": "hall",
+            "name": "Hall",
+            "type": "hall",
+            "x": 0,
+            "y": 6000,
+            "width": 16400,
+            "depth": 1500
+          }
+        ],
+        "openings": [
+          {
+            "id": "D_stair",
+            "kind": "door",
+            "room": "stair",
+            "side": "north",
+            "offset": 1300,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "D_living1",
+            "kind": "door",
+            "room": "living1",
+            "side": "north",
+            "offset": 1900,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "W_living1",
+            "kind": "window",
+            "room": "living1",
+            "side": "south",
+            "offset": 1400,
+            "width": 1900,
+            "height": 1200,
+            "sill": 900
+          },
+          {
+            "id": "D_kitchen1",
+            "kind": "door",
+            "room": "kitchen1",
+            "side": "north",
+            "offset": 1200,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "W_kitchen1",
+            "kind": "window",
+            "room": "kitchen1",
+            "side": "south",
+            "offset": 1000,
+            "width": 1300,
+            "height": 1200,
+            "sill": 900
+          },
+          {
+            "id": "D_garage1",
+            "kind": "door",
+            "room": "garage1",
+            "side": "north",
+            "offset": 2600,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "GD_garage1",
+            "kind": "door",
+            "room": "garage1",
+            "side": "south",
+            "offset": 600,
+            "width": 4800,
+            "height": 2100
+          },
+          {
+            "id": "D_front",
+            "kind": "door",
+            "room": "hall",
+            "side": "east",
+            "offset": 250,
+            "width": 1000,
+            "height": 2100
+          }
+        ]
+      },
+      {
+        "id": "l1",
+        "name": "First floor",
+        "elevation": 2900,
+        "height": 2700,
+        "rooms": [
+          {
+            "id": "stair_1",
+            "name": "Stair",
+            "type": "stair",
+            "x": 0,
+            "y": 0,
+            "width": 2400,
+            "depth": 6000
+          },
+          {
+            "id": "bedroom1_1",
+            "name": "Main bedroom",
+            "type": "bedroom",
+            "x": 2400,
+            "y": 0,
+            "width": 3700,
+            "depth": 6000
+          },
+          {
+            "id": "bedroom2_1",
+            "name": "Bedroom 2",
+            "type": "bedroom",
+            "x": 6100,
+            "y": 0,
+            "width": 3700,
+            "depth": 6000
+          },
+          {
+            "id": "bedroom3_1",
+            "name": "Bedroom 3",
+            "type": "bedroom",
+            "x": 9800,
+            "y": 0,
+            "width": 3700,
+            "depth": 6000
+          },
+          {
+            "id": "bathroom1_1",
+            "name": "Bathroom",
+            "type": "bathroom",
+            "x": 13500,
+            "y": 0,
+            "width": 2900,
+            "depth": 6000
+          },
+          {
+            "id": "landing",
+            "name": "Landing",
+            "type": "hall",
+            "x": 0,
+            "y": 6000,
+            "width": 16400,
+            "depth": 1500
+          }
+        ],
+        "openings": [
+          {
+            "id": "D_stair_1",
+            "kind": "door",
+            "room": "stair_1",
+            "side": "north",
+            "offset": 1300,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "D_bedroom1_1",
+            "kind": "door",
+            "room": "bedroom1_1",
+            "side": "north",
+            "offset": 1400,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "W_bedroom1_1",
+            "kind": "window",
+            "room": "bedroom1_1",
+            "side": "south",
+            "offset": 1100,
+            "width": 1500,
+            "height": 1200,
+            "sill": 900
+          },
+          {
+            "id": "D_bedroom2_1",
+            "kind": "door",
+            "room": "bedroom2_1",
+            "side": "north",
+            "offset": 1400,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "W_bedroom2_1",
+            "kind": "window",
+            "room": "bedroom2_1",
+            "side": "south",
+            "offset": 1100,
+            "width": 1500,
+            "height": 1200,
+            "sill": 900
+          },
+          {
+            "id": "D_bedroom3_1",
+            "kind": "door",
+            "room": "bedroom3_1",
+            "side": "north",
+            "offset": 1400,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "W_bedroom3_1",
+            "kind": "window",
+            "room": "bedroom3_1",
+            "side": "south",
+            "offset": 1100,
+            "width": 1500,
+            "height": 1200,
+            "sill": 900
+          },
+          {
+            "id": "D_bathroom1_1",
+            "kind": "door",
+            "room": "bathroom1_1",
+            "side": "north",
+            "offset": 1100,
+            "width": 760,
+            "height": 2100
+          },
+          {
+            "id": "W_bathroom1_1",
+            "kind": "window",
+            "room": "bathroom1_1",
+            "side": "south",
+            "offset": 1100,
+            "width": 800,
+            "height": 600,
+            "sill": 1500
+          }
+        ]
+      }
+    ],
+    "stairs": [
+      {
+        "id": "S1",
+        "from": "gf",
+        "to": "l1",
+        "x": 200,
+        "y": 1245,
+        "width": 1000,
+        "length": 4000,
+        "direction": "south"
+      }
+    ]
+  },
+  "requirements": ["Two storeys", "Three bedrooms upstairs", "Double garage"],
+  "assumptions": [
+    "Rooms dimensioned to wall centrelines; flat roof",
+    "Exterior walls 230 mm",
+    "Interior walls 110 mm",
+    "Storey height 2700 mm",
+    "Two storeys",
+    "Bedrooms and bathrooms upstairs unless stated otherwise",
+    "Straight stair, 16 risers of 181 mm, 250 mm goings, 1000 mm wide",
+    "Bedroom 2: 12 m² (default for a bedroom)",
+    "Bedroom 3: 12 m² (default for a bedroom)",
+    "Bathroom: 6 m² (default for a bathroom)",
+    "Hall 1500 mm deep across the full width, front door on its east end",
+    "Layout: public rooms to the south, bedrooms to the north"
+  ],
+  "unresolvedQuestions": []
+}

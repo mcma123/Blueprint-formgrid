@@ -41,6 +41,7 @@
   "dependencies": {
     "@convex-dev/auth": "2.1.0",
     "@formgrid/design-schema": "workspace:*",
+    "@formgrid/file-export": "workspace:*",
     "@formgrid/shared": "workspace:*",
     "aws4fetch": "1.0.20",
     "convex": "1.52.0"

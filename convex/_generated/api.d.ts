@@ -11,6 +11,7 @@
 import type * as agent from "../agent.js";
 import type * as artifacts from "../artifacts.js";
 import type * as auth from "../auth.js";
+import type * as bom from "../bom.js";
 import type * as designJobs from "../designJobs.js";
 import type * as lib_build from "../lib/build.js";
 import type * as lib_chat from "../lib/chat.js";
@@ -36,6 +37,7 @@ declare const fullApi: ApiFromModules<{
   agent: typeof agent;
   artifacts: typeof artifacts;
   auth: typeof auth;
+  bom: typeof bom;
   designJobs: typeof designJobs;
   "lib/build": typeof lib_build;
   "lib/chat": typeof lib_chat;

@@ -518,6 +518,16 @@ async function buildingChecks() {
   );
   await shot("34-arch-3d");
 
+  await clickMode("Quantities");
+  check(
+    "Quantities lists walls, doors and windows measured from the IFC",
+    await waitFor(
+      `/Quantities/i.test(document.body.innerText) && /Walls/.test(document.body.innerText) && /Windows/.test(document.body.innerText)`,
+      15000,
+    ),
+  );
+  await shot("37-arch-quantities");
+
   await clickMode("Validation");
   check(
     "validation groups rooms, openings and the IFC model",
@@ -621,7 +631,14 @@ try {
   await shot("05-history");
 
   await clickMode("Parts");
-  await sleep(1200);
+  check(
+    "Parts shows the server BOM with measured values and unsourced supplier fields",
+    await waitFor(
+      `/Bill of materials/i.test(document.body.innerText) && /measured/i.test(document.body.innerText) && /not sourced/i.test(document.body.innerText)`,
+      15000,
+    ),
+  );
+  await sleep(600);
   await shot("06-parts");
 
   await buildingChecks();

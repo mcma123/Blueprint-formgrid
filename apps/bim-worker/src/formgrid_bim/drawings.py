@@ -143,7 +143,7 @@ class Svg:
 
 def floor_plan(ms: list[Mesh], storey: str, elevation: float, height: float, spaces: list[dict], info: SheetInfo, path: str) -> dict:
     z = elevation + min(1.0, height / 2)
-    cuts = {m.name: (m, slice_mesh(m, 2, z)) for m in ms if m.storey == storey and m.ifc_class in ("IfcWall", "IfcColumn", "IfcDoor", "IfcWindow")}
+    cuts = {m.name: (m, slice_mesh(m, 2, z)) for m in ms if m.storey == storey and m.ifc_class in ("IfcWall", "IfcColumn", "IfcDoor", "IfcWindow", "IfcStair")}
     walls = unary_union([p for m, ps in cuts.values() if m.ifc_class in ("IfcWall", "IfcColumn") for p in ps])
     if walls.is_empty:
         raise ValueError(f"nothing to cut on storey {storey!r} at z={z:.3f} m")
@@ -159,12 +159,24 @@ def floor_plan(ms: list[Mesh], storey: str, elevation: float, height: float, spa
     for s in st_spaces:
         svg.poly(Polygon(s["outline"]), to, ICE, "none", 0)
     for m, ps in cuts.values():
-        fill = {"IfcWall": INK, "IfcColumn": INK, "IfcWindow": GLASS, "IfcDoor": "#FFFFFF"}[m.ifc_class]
+        fill = {"IfcWall": INK, "IfcColumn": INK, "IfcWindow": GLASS, "IfcDoor": "#FFFFFF", "IfcStair": "#EEE6DA"}[m.ifc_class]
         for p in ps:
             svg.poly(p, to, fill, INK, 0.3 if m.ifc_class == "IfcWall" else 0.2)
         if m.ifc_class in ("IfcDoor", "IfcWindow") and ps:
             c = unary_union(ps).centroid
             svg.text(*to((c.x, c.y + (0.45 if m.ifc_class == "IfcWindow" else 0.35))), m.spec_id or m.name, 2.2, fill=ACCENT, weight="600")
+    # Stairs: "UP" on the flight cut in this plan; the arriving flight's void shown dashed above.
+    for m in ms:
+        if m.ifc_class != "IfcStair":
+            continue
+        fp = unary_union([p for p in project(m, (0, 1))])
+        c = fp.centroid
+        if m.storey == storey:
+            svg.text(*to((c.x, c.y)), "UP", 2.6, fill=ACCENT, weight="600")
+        elif abs(float(m.verts[:, 2].max()) - elevation) < 1e-6:
+            for p in _polys(fp):
+                svg.poly(p, to, "none", MUTED, 0.25, 'stroke-dasharray="1.5 1"')
+            svg.text(*to((c.x, fp.bounds[3] - 0.25)), "VOID", 2.4, fill=MUTED, weight="600")
     for s in st_spaces:
         c = Polygon(s["outline"]).representative_point()
         px, py = to((c.x, c.y))
@@ -197,7 +209,7 @@ VIEWS = {
     "East elevation": (0, -1, 1, False),
     "West elevation": (0, 1, 1, True),
 }
-FILL = {"IfcWall": "#FFFFFF", "IfcWindow": GLASS, "IfcDoor": "#E8DFD3", "IfcRoof": "#D9E3ED", "IfcSlab": "#D9E3ED", "IfcColumn": "#FFFFFF", "IfcBeam": "#FFFFFF"}
+FILL = {"IfcStair": "#EEE6DA", "IfcWall": "#FFFFFF", "IfcWindow": GLASS, "IfcDoor": "#E8DFD3", "IfcRoof": "#D9E3ED", "IfcSlab": "#D9E3ED", "IfcColumn": "#FFFFFF", "IfcBeam": "#FFFFFF"}
 
 
 def elevations(ms: list[Mesh], info: SheetInfo, path: str) -> dict:

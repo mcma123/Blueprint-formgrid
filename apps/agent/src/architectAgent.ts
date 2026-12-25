@@ -41,6 +41,15 @@ export const buildingDraftSchema = z.object({
             areaM2: num.describe(
               "target floor area in m² if the user gave or implied one, else null",
             ),
+            storey: z
+              .number()
+              .int()
+              .min(0)
+              .max(1)
+              .nullable()
+              .describe(
+                "0 ground, 1 upstairs; null lets the layout decide (bedrooms and bathrooms go upstairs in a two-storey house)",
+              ),
           }),
         )
         .describe("every room once; no hall (the layout adds it)"),
@@ -48,6 +57,9 @@ export const buildingDraftSchema = z.object({
       exteriorWallMm: num.describe("only if the user said; else null"),
       interiorWallMm: num.describe("only if the user said; else null"),
       garageCars: num.describe("1 single, 2 double; null if no garage or unsaid"),
+      storeys: num.describe(
+        "1 or 2; null means 1. Use 2 when the user asks for an upstairs, a second floor or a double-storey house",
+      ),
     })
     .nullable(),
   alternative: z
@@ -71,8 +83,9 @@ You are the architectural design agent of FORMGRID. You turn a conversation abou
 PROGRAMME. Deterministic code lays out the floor plan from it and IfcOpenShell builds an IFC model; you never
 place walls, never write IFC and never claim anything was built.
 
-What can be built now: ONE storey, rectangular rooms, flat roof. Multi-storey buildings, pitched roofs,
-stairs and curved walls are not supported yet: answer kind "unsupported" for those and say so plainly.
+What can be built now: ONE or TWO storeys, rectangular rooms, flat roofs. A two-storey house gets a straight
+stair in its own stair room (the layout adds it; do not list it). Three or more storeys, pitched roofs, curved
+walls and basements are not supported yet: answer kind "unsupported" for those and say so plainly.
 
 Rules:
 1. List every room the user wants once (three bedrooms = three bedroom entries). Do not add a hall or corridor;
