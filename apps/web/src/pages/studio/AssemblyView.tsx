@@ -98,6 +98,23 @@ export function AssemblyView({
           })}
         </tbody>
       </table>
+      {(a.joints?.length ?? 0) > 0 && (
+        <div className="mt-3">
+          <p className="label-tech text-[9.5px] text-[var(--ws-muted)]">
+            Joints (engine, made where the parts are)
+          </p>
+          <ul className="mt-1 space-y-0.5 text-[12px]">
+            {a.joints!.map((j) => (
+              <li key={j.id} className={j.dof === j.expectedDof ? "" : "text-err"}>
+                <span className="data">{j.id}</span> · {j.type} ·{" "}
+                {a.parts.find((p) => p.id === j.a)?.name ?? j.a} ↔{" "}
+                {a.parts.find((p) => p.id === j.b)?.name ?? j.b} · {j.dof ?? "?"} degree(s) of
+                freedom
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {a.interferences.length > 0 && (
         <ul className="mt-3 space-y-0.5 text-[12px] text-err">
           {a.interferences.map((x, i) => (
@@ -109,8 +126,8 @@ export function AssemblyView({
       )}
       <p className="mt-3 text-[11.5px] text-[var(--ws-muted)]">
         Each part is built in its own engine component and measured where it is placed; the engine
-        checks every pair of bodies for overlap. Touching faces are allowed. Joints and motion are
-        not modelled yet.
+        checks every pair of bodies for overlap. Touching faces are allowed. Motion studies are not
+        run yet.
       </p>
     </div>
   );

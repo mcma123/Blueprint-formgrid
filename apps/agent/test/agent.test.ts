@@ -37,11 +37,25 @@ const piDraft: DesignDraft = {
     ventSlotCount: 6,
     ventSlotWidth: 3,
     ventSlotHeight: 12,
+    bottomLength: null,
+    bottomWidth: null,
+    topLength: null,
+    topWidth: null,
+    diameter1: null,
+    length1: null,
+    diameter2: null,
+    length2: null,
+    diameter3: null,
+    length3: null,
+    outerDiameter: null,
+    innerDiameter: null,
+    chamferSize: null,
     cornerRadius: null,
     material: null,
   },
   assemblyName: null,
   assembly: null,
+  joints: null,
   requirements: [
     {
       text: "Enclosure for a Raspberry Pi with ventilation and mounting holes",
@@ -352,5 +366,23 @@ describe("validation agent (explain)", () => {
     expect(renderExplainPrompt(req)).not.toMatch(/dimensionX/);
     const r = await runExplain(req, async () => Promise.reject(new Error("rate limited")), "m");
     expect(r).toMatchObject({ kind: "error", code: "MODEL_CALL_FAILED" });
+  });
+});
+
+describe("plain shafts stay cylinders", () => {
+  it("a one-step shaft draft becomes a cylinder (modifiable in place)", () => {
+    const r = draftToSpecification(
+      {
+        ...piDraft,
+        part: { ...piDraft.part!, name: "Shaft", type: "shaft", diameter1: 20, length1: 100 },
+      } as never,
+      "mechanical",
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok)
+      expect(r.spec.components[0]).toMatchObject({
+        type: "cylinder",
+        parameters: { diameter: 20, height: 100 },
+      });
   });
 });

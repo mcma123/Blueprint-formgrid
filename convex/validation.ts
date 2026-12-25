@@ -12,7 +12,7 @@ import { appError, requireProjectChild } from "./permissions";
 export const explainContext = internalQuery({
   args: { revisionId: v.id("designRevisions") },
   handler: async (ctx, { revisionId }) => {
-    const { doc: rev, project } = await requireProjectChild(ctx, revisionId);
+    const { doc: rev, project } = await requireProjectChild(ctx, revisionId, "view");
     const report = await ctx.db
       .query("validationReports")
       .withIndex("by_revision", (q) => q.eq("revisionId", revisionId))

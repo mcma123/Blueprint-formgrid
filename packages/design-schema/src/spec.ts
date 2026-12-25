@@ -217,6 +217,20 @@ const baseSpecSchema = z.object({
   parameters: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), parameterSchema).default({}),
   components: z.array(componentSchema).default([]),
   relationships: z.array(relationshipSchema).default([]),
+  /** Assembly joints (Phase 4): made where the parts already are (engine joint.as_built). */
+  joints: z
+    .array(
+      z.object({
+        id: idSchema,
+        type: z.enum(["rigid", "revolute", "slider", "cylindrical", "planar", "ball"]),
+        a: idSchema,
+        b: idSchema,
+        origin: z.tuple([finite, finite, finite]),
+        axis: z.enum(["X", "Y", "Z"]).default("Z"),
+      }),
+    )
+    .max(24)
+    .default([]),
   constraints: z.array(constraintSchema).default([]),
   materials: z.array(materialSchema).default([]),
   requirements: z.array(requirementSchema).default([]),

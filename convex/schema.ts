@@ -127,6 +127,18 @@ export const assemblySummary = v.object({
   ),
   interferences: v.array(v.object({ a: v.string(), b: v.string(), volumeMm3: v.number() })),
   pairsChecked: v.number(),
+  joints: v.optional(
+    v.array(
+      v.object({
+        id: v.string(),
+        type: v.string(),
+        a: v.string(),
+        b: v.string(),
+        dof: v.union(v.number(), v.null()),
+        expectedDof: v.number(),
+      }),
+    ),
+  ),
 });
 
 /** Building summary measured from the IFC (Phase 3); absent on mechanical revisions. */
@@ -178,6 +190,17 @@ export const changeSummary = v.object({
   materialChanged: v.boolean(),
 });
 
+const orgRole = v.union(v.literal("owner"), v.literal("admin"), v.literal("member"));
+const memberRole = v.union(v.literal("editor"), v.literal("reviewer"), v.literal("viewer"));
+const usageKind = v.union(
+  v.literal("message"),
+  v.literal("job"),
+  v.literal("compute_ms"),
+  v.literal("storage_bytes"),
+  v.literal("share_link"),
+  v.literal("invite"),
+);
+
 export default defineSchema({
   users: defineTable({
     username: v.optional(v.string()),
@@ -189,6 +212,8 @@ export default defineSchema({
 
   projects: defineTable({
     ownerId: v.id("users"),
+    /** Phase 5: a project may belong to an organisation; its members get access by org role. */
+    orgId: v.optional(v.id("organizations")),
     name: v.string(),
     description: v.optional(v.string()),
     category: projectCategory,
@@ -202,6 +227,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_owner_archived_updated", ["ownerId", "archived", "updatedAt"])
+    .index("by_org_archived_updated", ["orgId", "archived", "updatedAt"])
     .searchIndex("search_name", { searchField: "name", filterFields: ["ownerId", "archived"] }),
 
   designDocuments: defineTable({
@@ -303,6 +329,8 @@ export default defineSchema({
   messages: defineTable({
     conversationId: v.id("conversations"),
     projectId: v.id("projects"),
+    /** Phase 5: who wrote a user turn (projects can have several collaborators). */
+    authorId: v.optional(v.id("users")),
     role: v.union(v.literal("user"), v.literal("assistant"), v.literal("system")),
     content: v.string(),
     status: v.union(v.literal("pending"), v.literal("complete"), v.literal("error")),
@@ -324,6 +352,8 @@ export default defineSchema({
   designJobs: defineTable({
     projectId: v.id("projects"),
     ownerId: v.id("users"),
+    /** Phase 5: the user who asked for the job (metering); the project owner otherwise. */
+    requestedBy: v.optional(v.id("users")),
     type: v.union(v.literal("cad_generate"), v.literal("cad_modify"), v.literal("bim_generate")),
     /** Revision number reserved for this job's result (title block, history). */
     revisionNumber: v.optional(v.number()),
@@ -416,4 +446,139 @@ export default defineSchema({
     createdAt: v.number(),
     decidedAt: v.optional(v.number()),
   }).index("by_project_status", ["projectId", "status"]),
+
+  // ---------------------------------------------------------------- Phase 5: collaboration
+  organizations: defineTable({
+    name: v.string(),
+    createdBy: v.id("users"),
+    settings: v.object({ allowShareLinks: v.boolean() }),
+    createdAt: v.number(),
+  }),
+
+  orgMembers: defineTable({
+    orgId: v.id("organizations"),
+    userId: v.id("users"),
+    role: orgRole,
+    addedBy: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_org", ["orgId"])
+    .index("by_user", ["userId"])
+    .index("by_org_user", ["orgId", "userId"]),
+
+  projectMembers: defineTable({
+    projectId: v.id("projects"),
+    userId: v.id("users"),
+    role: memberRole,
+    addedBy: v.id("users"),
+    via: v.union(v.literal("invite"), v.literal("link")),
+    createdAt: v.number(),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_user", ["userId"])
+    .index("by_project_user", ["projectId", "userId"]),
+
+  projectInvites: defineTable({
+    projectId: v.id("projects"),
+    userId: v.id("users"),
+    role: memberRole,
+    invitedBy: v.id("users"),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("accepted"),
+      v.literal("declined"),
+      v.literal("revoked"),
+    ),
+    createdAt: v.number(),
+    decidedAt: v.optional(v.number()),
+  })
+    .index("by_project_status", ["projectId", "status"])
+    .index("by_user_status", ["userId", "status"]),
+
+  shareLinks: defineTable({
+    projectId: v.id("projects"),
+    /** SHA-256 of the token; the token itself is shown once and never stored. */
+    tokenHash: v.string(),
+    role: v.union(v.literal("viewer"), v.literal("reviewer")),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    uses: v.number(),
+  })
+    .index("by_hash", ["tokenHash"])
+    .index("by_project", ["projectId"]),
+
+  reviews: defineTable({
+    projectId: v.id("projects"),
+    revisionId: v.id("designRevisions"),
+    revisionNumber: v.number(),
+    reviewerId: v.id("users"),
+    reviewerName: v.string(),
+    /** The reviewer's project role when they reviewed. */
+    reviewerRole: v.string(),
+    decision: v.union(v.literal("approved"), v.literal("changes_requested"), v.literal("comment")),
+    comment: v.string(),
+    /** The revision's validation status at review time (a review never changes it). */
+    validationStatusAtReview: v.string(),
+    /** Self-declared professional credentials; FORMGRID does not verify them. */
+    professional: v.optional(
+      v.object({
+        discipline: v.string(),
+        registrationBody: v.string(),
+        registrationNumber: v.string(),
+      }),
+    ),
+    createdAt: v.number(),
+  })
+    .index("by_revision", ["revisionId", "createdAt"])
+    .index("by_project", ["projectId", "createdAt"]),
+
+  auditLog: defineTable({
+    projectId: v.optional(v.id("projects")),
+    orgId: v.optional(v.id("organizations")),
+    actorId: v.optional(v.id("users")),
+    action: v.string(),
+    detail: v.string(),
+    at: v.number(),
+  })
+    .index("by_project_at", ["projectId", "at"])
+    .index("by_org_at", ["orgId", "at"]),
+
+  usageEvents: defineTable({
+    userId: v.id("users"),
+    projectId: v.optional(v.id("projects")),
+    kind: usageKind,
+    amount: v.number(),
+    at: v.number(),
+  }).index("by_user_kind_at", ["userId", "kind", "at"]),
+
+  errorEvents: defineTable({
+    service: v.string(),
+    code: v.string(),
+    /** Same code + normalised message → one group. */
+    fingerprint: v.string(),
+    message: v.string(),
+    count: v.number(),
+    firstSeen: v.number(),
+    lastSeen: v.number(),
+    sampleJobId: v.optional(v.id("designJobs")),
+  })
+    .index("by_fingerprint", ["fingerprint"])
+    .index("by_last_seen", ["lastSeen"]),
+
+  workerHeartbeats: defineTable({
+    workerId: v.string(),
+    service: v.string(),
+    version: v.string(),
+    lastSeen: v.number(),
+  }).index("by_worker", ["workerId"]),
+
+  alerts: defineTable({
+    rule: v.string(),
+    status: v.union(v.literal("firing"), v.literal("resolved")),
+    message: v.string(),
+    firedAt: v.number(),
+    resolvedAt: v.optional(v.number()),
+  }).index("by_rule_status", ["rule", "status"]),
 });

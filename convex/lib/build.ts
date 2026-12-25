@@ -12,6 +12,7 @@ import { idempotencyKey, MAX_JOB_ATTEMPTS } from "@formgrid/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { appError } from "../permissions";
+import { meter } from "./governance";
 
 export type SpecCheck = { ok: true; spec: DesignSpecification } | { ok: false; issues: string[] };
 
@@ -112,6 +113,8 @@ export async function enqueueBuild(
     spec: DesignSpecification;
     source: "agent" | "manual";
     messageId?: Id<"messages">;
+    /** The user who asked for it: metered and rate-limited (5.4.2–3). */
+    requestedBy?: Id<"users">;
   },
 ): Promise<{
   jobId: Id<"designJobs">;
@@ -140,6 +143,8 @@ export async function enqueueBuildingBuild(
     spec: BuildingSpecification;
     source: "agent" | "manual";
     messageId?: Id<"messages">;
+    /** The user who asked for it: metered and rate-limited (5.4.2–3). */
+    requestedBy?: Id<"users">;
   },
 ): ReturnType<typeof queueJob> {
   const { project, spec } = args;
@@ -170,6 +175,8 @@ async function queueJob(
     spec: DesignSpecification | BuildingSpecification;
     source: "agent" | "manual";
     messageId?: Id<"messages">;
+    /** The user who asked for it: metered and rate-limited (5.4.2–3). */
+    requestedBy?: Id<"users">;
     plan: BuildPlan;
     type: Doc<"designJobs">["type"];
     engine: Doc<"designJobs">["engine"];
@@ -202,6 +209,11 @@ async function queueJob(
       plan: plan.kind,
     };
 
+  // A new job (never a deduplicated repeat) is metered to whoever asked for it.
+  await meter(ctx, args.requestedBy ?? project.ownerId, "job", {
+    projectId: project._id,
+    limit: args.requestedBy !== undefined,
+  });
   const now = Date.now();
   const specificationId = await ctx.db.insert("designSpecifications", {
     projectId: project._id,
@@ -220,6 +232,7 @@ async function queueJob(
   const jobId = await ctx.db.insert("designJobs", {
     projectId: project._id,
     ownerId: project.ownerId,
+    ...(args.requestedBy ? { requestedBy: args.requestedBy } : {}),
     type,
     status: "queued",
     stage: "queued",

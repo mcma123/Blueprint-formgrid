@@ -24,6 +24,8 @@ const ALLOWED_EXACT = new Set([
   "occurrence.move",
   "inspect.interference",
   "assembly.mass_properties",
+  "joint.as_built",
+  "joint.list",
 ]);
 
 const DENIED_PATTERN =

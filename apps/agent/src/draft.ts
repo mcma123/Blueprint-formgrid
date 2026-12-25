@@ -30,6 +30,21 @@ const partSchema = z.object({
   ),
   ventSlotWidth: num.describe("mm slot width along X, or null"),
   ventSlotHeight: num.describe("mm slot height along Z, or null"),
+  bottomLength: num.describe("mm, taper only: bottom rectangle along X"),
+  bottomWidth: num.describe("mm, taper only"),
+  topLength: num.describe("mm, taper only: top rectangle along X"),
+  topWidth: num.describe("mm, taper only"),
+  diameter1: num.describe("mm, shaft only: first step from the bottom"),
+  length1: num.describe("mm, shaft only"),
+  diameter2: num.describe("mm, shaft only: second step, or null"),
+  length2: num.describe("mm, shaft only, or null"),
+  diameter3: num.describe("mm, shaft only, or null"),
+  length3: num.describe("mm, shaft only, or null"),
+  outerDiameter: num.describe("mm, tube only"),
+  innerDiameter: num.describe("mm, tube only: the bore, smaller than outerDiameter"),
+  chamferSize: num.describe(
+    "mm, box or plate only: bevel the four vertical edges (not with cornerRadius); null for none",
+  ),
   cornerRadius: num.describe(
     "mm, box or plate only: round the four vertical edges; null for sharp corners",
   ),
@@ -82,6 +97,22 @@ export const designDraftSchema = z.object({
     )
     .nullable()
     .describe("assemblies only: 2 to 12 parts with placements; null for a single part"),
+  joints: z
+    .array(
+      z.object({
+        type: z.enum(["rigid", "revolute", "slider", "cylindrical", "planar", "ball"]),
+        a: z.string().describe("name of the fixed part"),
+        b: z.string().describe("name of the part that moves"),
+        x: z.number(),
+        y: z.number(),
+        z: z.number(),
+        axis: z.enum(["X", "Y", "Z"]).describe("rotation or sliding axis"),
+      }),
+    )
+    .nullable()
+    .describe(
+      "assemblies only: joints between parts (by part name), made where the parts are; null for none",
+    ),
   requirements: z
     .array(
       z.object({
@@ -97,7 +128,10 @@ export const designDraftSchema = z.object({
 export type DesignDraft = z.infer<typeof designDraftSchema>;
 
 const PART_KEYS = {
-  box: ["length", "width", "height", "cornerRadius"],
+  box: ["length", "width", "height", "cornerRadius", "chamferSize"],
+  tube: ["outerDiameter", "innerDiameter", "height"],
+  shaft: ["diameter1", "length1", "diameter2", "length2", "diameter3", "length3"],
+  taper: ["bottomLength", "bottomWidth", "topLength", "topWidth", "height"],
   cylinder: ["diameter", "height"],
   plate: [
     "length",
@@ -149,7 +183,16 @@ export function draftToSpecification(draft: DesignDraft, projectType: string): D
         'a specification needs either "part" (one part) or "assembly" with 2 to 12 placed parts; both were empty',
       ],
     };
+  // A one-step "shaft" is a plain cylinder: kept as one so it can be modified in place.
+  const plainShaft = (p: z.infer<typeof partSchema>) =>
+    p.type === "shaft" &&
+    typeof p.diameter1 === "number" &&
+    typeof p.length1 === "number" &&
+    p.diameter2 == null &&
+    p.length2 == null;
+  const typeOf = (p: z.infer<typeof partSchema>) => (plainShaft(p) ? "cylinder" : p.type);
   const paramsOf = (p: z.infer<typeof partSchema>) => {
+    if (plainShaft(p)) return { diameter: p.diameter1, height: p.length1 };
     const parameters: Record<string, unknown> = {};
     for (const key of PART_KEYS[p.type]) {
       const value = p[key as keyof typeof p];
@@ -181,7 +224,7 @@ export function draftToSpecification(draft: DesignDraft, projectType: string): D
     units: "mm",
     components: parts.map((x, i) => ({
       id: isAssembly ? `p${i + 1}` : "part",
-      type: x.type,
+      type: typeOf(x),
       name: x.name.slice(0, 120) || `Part ${i + 1}`,
       parameters: paramsOf(x),
       quantity: x.quantity,
@@ -204,6 +247,24 @@ export function draftToSpecification(draft: DesignDraft, projectType: string): D
           }
         : {}),
     })),
+    joints: isAssembly
+      ? (draft.joints ?? []).flatMap((j, i) => {
+          const a = parts.findIndex((x) => x.name === j.a);
+          const b = parts.findIndex((x) => x.name === j.b);
+          return a >= 0 && b >= 0
+            ? [
+                {
+                  id: `j${i + 1}`,
+                  type: j.type,
+                  a: `p${a + 1}`,
+                  b: `p${b + 1}`,
+                  origin: [j.x, j.y, j.z],
+                  axis: j.axis,
+                },
+              ]
+            : [];
+        })
+      : [],
     materials: materialNames.map((name, i) => ({
       id: `m${i + 1}`,
       name: name.slice(0, 120),

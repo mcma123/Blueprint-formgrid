@@ -65,6 +65,7 @@ const spec = (postZ: number) => ({
     },
   ],
   relationships: [{ type: "mountedOn", source: "post", target: "plate" }],
+  joints: [{ id: "fix", type: "rigid", a: "plate", b: "post", origin: [50, 30, 10], axis: "Z" }],
 });
 
 const pid = await c.mutation(api.projects.create, {
@@ -87,6 +88,8 @@ check(
   post?.bboxMin.join(",") === "40,20,10" && rev?.assembly?.interferences.length === 0,
   "post measured where placed, no interference",
 );
+const fix = rev?.assembly?.joints?.find((x) => x.id === "fix");
+check(fix?.dof === 0 && fix.expectedDof === 0, "rigid joint made by the engine: the post has no freedom left", `dof ${fix?.dof}`);
 const bom = rev ? await c.query(api.bom.forRevision, { revisionId: rev._id }) : null;
 const postRow = bom?.bom.rows.find((r) => r.componentId === "post");
 check(

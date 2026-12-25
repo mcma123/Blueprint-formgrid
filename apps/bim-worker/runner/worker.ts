@@ -26,6 +26,7 @@ import {
   storageConfigFromEnv,
   type ObjectSigner,
   type StorageConfig,
+  createLogger,
 } from "@formgrid/shared";
 import { api } from "../../../convex/_generated/api.js";
 import type { Id } from "../../../convex/_generated/dataModel.js";
@@ -124,6 +125,10 @@ export class BimWorker {
   private python = "";
   private stopping = false;
 
+  private readonly logger = createLogger("bim-worker");
+  private lastBeat = 0;
+  private lastErrorReport = 0;
+
   constructor(private readonly cfg: BimWorkerConfig) {
     this.client = new ConvexHttpClient(cfg.convexUrl);
     this.signer = createSigner(cfg.storage);
@@ -134,8 +139,9 @@ export class BimWorker {
     const v = await bimEngineVersion(this.python);
     this.engineVersion = `IfcOpenShell ${v.ifcopenshell}`;
     await this.client.query(api.worker.ping, { secret: this.cfg.workerSecret });
-    console.log(
-      `[${this.cfg.workerId}] engine ${this.engineVersion} (Python ${v.python}); connected to ${this.cfg.convexUrl}`,
+    this.logger.info(
+      `engine ${this.engineVersion} (Python ${v.python}); connected to ${this.cfg.convexUrl}`,
+      { workerId: this.cfg.workerId },
     );
   }
 
@@ -143,10 +149,43 @@ export class BimWorker {
     this.stopping = true;
   }
 
+  /** Monitoring (5.5.2): at most every 30 s; a failed beat is logged, never fatal. */
+  private async heartbeat(): Promise<void> {
+    if (Date.now() - this.lastBeat < 30_000) return;
+    this.lastBeat = Date.now();
+    await this.client
+      .mutation(api.ops.heartbeat, {
+        secret: this.cfg.workerSecret,
+        workerId: this.cfg.workerId,
+        service: "bim-worker",
+        version: this.engineVersion ?? "?",
+      })
+      .catch((e: unknown) =>
+        this.logger.warn("heartbeat failed", { workerId: this.cfg.workerId, err: e }),
+      );
+  }
+
+  /** Error tracking (5.5.3): poll-loop failures, at most one report a minute. */
+  private async reportPollError(e: unknown): Promise<void> {
+    if (Date.now() - this.lastErrorReport < 60_000) return;
+    this.lastErrorReport = Date.now();
+    const err = e instanceof Error ? e : new Error(String(e));
+    await this.client
+      .mutation(api.ops.reportError, {
+        secret: this.cfg.workerSecret,
+        service: "bim-worker",
+        code: (err as { code?: string }).code ?? err.name,
+        message: err.message,
+      })
+      .catch(() => undefined);
+  }
+
   async runForever(): Promise<void> {
     while (!this.stopping) {
-      const worked = await this.tick().catch((e: unknown) => {
-        console.error(`[${this.cfg.workerId}] poll failed:`, e);
+      await this.heartbeat();
+      const worked = await this.tick().catch(async (e: unknown) => {
+        this.logger.error("poll failed", { workerId: this.cfg.workerId, err: e });
+        await this.reportPollError(e);
         return false;
       });
       if (!worked) await new Promise((r) => setTimeout(r, this.cfg.pollMs));
@@ -202,7 +241,8 @@ export class BimWorker {
   private async process(claim: Claim): Promise<void> {
     const { jobId, projectId } = claim;
     const jobDir = resolve(this.cfg.workRoot, projectId, jobId);
-    const log = (m: string) => console.log(`[${this.cfg.workerId}] job ${jobId}: ${m}`);
+    const jobLog = this.logger.child({ workerId: this.cfg.workerId, jobId, projectId });
+    const log = (m: string) => jobLog.info(m);
     try {
       if (claim.type !== "bim_generate")
         throw new BimError("SPEC_INVALID", `not a BIM job: ${claim.type}`);
@@ -288,7 +328,7 @@ export class BimWorker {
           retryable,
           cancelled,
         })
-        .catch((err: unknown) => console.error("could not report failure:", err));
+        .catch((err: unknown) => this.logger.error("could not report failure", { jobId, err }));
     } finally {
       await rm(jobDir, { recursive: true, force: true }).catch(() => undefined);
     }

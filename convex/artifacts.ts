@@ -9,7 +9,7 @@ import { DOWNLOAD_TTL_SECONDS, signer } from "./lib/storage";
 export const accessibleArtifact = internalQuery({
   args: { artifactId: v.id("artifacts") },
   handler: async (ctx, { artifactId }) => {
-    const { doc } = await requireProjectChild(ctx, artifactId);
+    const { doc } = await requireProjectChild(ctx, artifactId, "view");
     return doc;
   },
 });
@@ -43,7 +43,7 @@ export const insertPendingAttachment = internalMutation({
     bytes: v.number(),
   },
   handler: async (ctx, a) => {
-    const { user } = await requireProject(ctx, a.projectId);
+    const { user } = await requireProject(ctx, a.projectId, "edit");
     const id = await ctx.db.insert("artifacts", {
       projectId: a.projectId,
       ownerId: user._id,

@@ -14,7 +14,7 @@ import { checkSpecification, enqueueBuild, planBuild } from "./lib/build";
 export const listPending = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    await requireProject(ctx, projectId);
+    await requireProject(ctx, projectId, "view");
     return ctx.db
       .query("proposedChanges")
       .withIndex("by_project_status", (q) => q.eq("projectId", projectId).eq("status", "pending"))
@@ -25,7 +25,7 @@ export const listPending = query({
 export const get = query({
   args: { proposalId: v.id("proposedChanges") },
   handler: async (ctx, { proposalId }) => {
-    const { doc, project } = await requireProjectChild(ctx, proposalId);
+    const { doc, project } = await requireProjectChild(ctx, proposalId, "view");
     const base = await ctx.db.get(doc.baseRevisionId);
     return {
       ...doc,
@@ -102,7 +102,7 @@ export async function createProposal(
 export const apply = mutation({
   args: { proposalId: v.id("proposedChanges") },
   handler: async (ctx, { proposalId }) => {
-    const { doc: p, project } = await requireProjectChild(ctx, proposalId);
+    const { doc: p, project, user } = await requireProjectChild(ctx, proposalId, "edit");
     if (p.status !== "pending") throw appError("INVALID_STATE", `this proposal was ${p.status}`);
     if (project.currentRevisionId !== p.baseRevisionId) {
       // (Marked superseded when the newer revision became current; a throw rolls back writes.)
@@ -118,6 +118,7 @@ export const apply = mutation({
       project,
       spec: check.spec,
       source: p.source,
+      requestedBy: user._id,
       ...(p.messageId ? { messageId: p.messageId } : {}),
     });
     await ctx.db.patch(p._id, { status: "applied", jobId: r.jobId, decidedAt: Date.now() });
@@ -130,7 +131,7 @@ export const apply = mutation({
 export const discard = mutation({
   args: { proposalId: v.id("proposedChanges") },
   handler: async (ctx, { proposalId }) => {
-    const { doc: p } = await requireProjectChild(ctx, proposalId);
+    const { doc: p } = await requireProjectChild(ctx, proposalId, "edit");
     if (p.status !== "pending") throw appError("INVALID_STATE", `this proposal was ${p.status}`);
     await ctx.db.patch(p._id, { status: "discarded", decidedAt: Date.now() });
   },

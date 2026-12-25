@@ -13,7 +13,15 @@ import { toMillimetres, type LengthUnit } from "./units.js";
  * the user as unsupported; it is never approximated.
  */
 
-export const MECHANICAL_COMPONENT_TYPES = ["box", "enclosure", "plate", "cylinder"] as const;
+export const MECHANICAL_COMPONENT_TYPES = [
+  "box",
+  "enclosure",
+  "plate",
+  "cylinder",
+  "tube",
+  "shaft",
+  "taper",
+] as const;
 export type MechanicalComponentType = (typeof MECHANICAL_COMPONENT_TYPES)[number];
 
 const mm = z
@@ -29,11 +37,23 @@ export const boxRecipeSchema = z
     height: mm,
     /** Rounded vertical edges (Phase 4, engine fillet); must be less than half the shorter side. */
     cornerRadius: mm.optional(),
+    /** Bevelled vertical edges (Phase 4, engine chamfer); not together with cornerRadius. */
+    chamferSize: mm.optional(),
   })
   .refine((r) => r.cornerRadius === undefined || 2 * r.cornerRadius < Math.min(r.length, r.width), {
     message: "the corner radius must be less than half the shorter side",
     path: ["cornerRadius"],
-  });
+  })
+  .refine(
+    (r) =>
+      r.chamferSize === undefined ||
+      (2 * r.chamferSize < Math.min(r.length, r.width) && r.cornerRadius === undefined),
+    {
+      message:
+        "the chamfer must be less than half the shorter side, and not combined with a corner radius",
+      path: ["chamferSize"],
+    },
+  );
 
 export const mountingHolePatternSchema = z.object({
   /** Clearance diameter, e.g. 2.7 mm for M2.5. */
@@ -112,8 +132,19 @@ export const plateRecipeSchema = z
     thickness: mm,
     mountingHoles: mountingHolePatternSchema.optional(),
     cornerRadius: mm.optional(),
+    chamferSize: mm.optional(),
   })
   .superRefine((r, ctx) => {
+    if (
+      r.chamferSize !== undefined &&
+      (2 * r.chamferSize >= Math.min(r.length, r.width) || r.cornerRadius !== undefined)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["chamferSize"],
+        message:
+          "the chamfer must be less than half the shorter side, and not combined with a corner radius",
+      });
     if (r.cornerRadius !== undefined && 2 * r.cornerRadius >= Math.min(r.length, r.width))
       ctx.addIssue({
         code: "custom",
@@ -136,11 +167,41 @@ export const cylinderRecipeSchema = z.object({
   height: mm,
 });
 
+/** A tube (Phase 4): a cylinder with a coaxial bore, made with an engine boolean cut. */
+export const tubeRecipeSchema = z
+  .object({ type: z.literal("tube"), outerDiameter: mm, innerDiameter: mm, height: mm })
+  .refine((r) => r.innerDiameter < r.outerDiameter, {
+    message: "the bore must be smaller than the outside diameter",
+    path: ["innerDiameter"],
+  });
+
+/** A stepped shaft (Phase 4): up to 4 coaxial steps along +Z, made by an engine revolve. */
+export const shaftRecipeSchema = z.object({
+  type: z.literal("shaft"),
+  steps: z
+    .array(z.object({ diameter: mm, length: mm }))
+    .min(1)
+    .max(4),
+});
+
+/** A tapered block (Phase 4): a loft from a bottom rectangle to a top rectangle, centred on Z. */
+export const taperRecipeSchema = z.object({
+  type: z.literal("taper"),
+  bottomLength: mm,
+  bottomWidth: mm,
+  topLength: mm,
+  topWidth: mm,
+  height: mm,
+});
+
 export const mechanicalRecipeSchema = z.union([
   boxRecipeSchema,
   enclosureRecipeSchema,
   plateRecipeSchema,
   cylinderRecipeSchema,
+  tubeRecipeSchema,
+  shaftRecipeSchema,
+  taperRecipeSchema,
 ]);
 export type MechanicalRecipe = z.infer<typeof mechanicalRecipeSchema>;
 
@@ -149,6 +210,9 @@ const RECIPE_SCHEMAS = {
   enclosure: enclosureRecipeSchema,
   plate: plateRecipeSchema,
   cylinder: cylinderRecipeSchema,
+  tube: tubeRecipeSchema,
+  shaft: shaftRecipeSchema,
+  taper: taperRecipeSchema,
 } as const satisfies Record<MechanicalComponentType, z.ZodType>;
 export type EnclosureRecipe = z.infer<typeof enclosureRecipeSchema>;
 
@@ -163,6 +227,16 @@ export interface ResolvedComponent {
   };
   quantity: number;
 }
+
+/** Degrees of freedom a joint leaves its moving part (b) when the other part is fixed. */
+export const JOINT_DOF: Record<string, number> = {
+  rigid: 0,
+  revolute: 1,
+  slider: 1,
+  cylindrical: 2,
+  planar: 3,
+  ball: 3,
+};
 
 /** Assemblies (Phase 4): at most this many parts per design. */
 export const MAX_ASSEMBLY_COMPONENTS = 12;
@@ -236,10 +310,37 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
           width: L("width"),
           height: L("height"),
           ...(get("cornerRadius") !== undefined ? { cornerRadius: L("cornerRadius") } : {}),
+          ...(get("chamferSize") !== undefined ? { chamferSize: L("chamferSize") } : {}),
         };
         break;
       case "cylinder":
         raw = { type: "cylinder", diameter: L("diameter"), height: L("height") };
+        break;
+      case "taper":
+        raw = {
+          type: "taper",
+          bottomLength: L("bottomLength"),
+          bottomWidth: L("bottomWidth"),
+          topLength: L("topLength"),
+          topWidth: L("topWidth"),
+          height: L("height"),
+        };
+        break;
+      case "shaft":
+        raw = {
+          type: "shaft",
+          steps: [1, 2, 3, 4]
+            .filter((n) => get(`diameter${n}`) !== undefined || get(`length${n}`) !== undefined)
+            .map((n) => ({ diameter: L(`diameter${n}`), length: L(`length${n}`) })),
+        };
+        break;
+      case "tube":
+        raw = {
+          type: "tube",
+          outerDiameter: L("outerDiameter"),
+          innerDiameter: L("innerDiameter"),
+          height: L("height"),
+        };
         break;
       case "plate":
         raw = {
@@ -248,6 +349,7 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
           width: L("width"),
           thickness: L("thickness"),
           ...(get("cornerRadius") !== undefined ? { cornerRadius: L("cornerRadius") } : {}),
+          ...(get("chamferSize") !== undefined ? { chamferSize: L("chamferSize") } : {}),
           mountingHoles: groupOrNone(["holeDiameter", "holeSpacingX", "holeSpacingY"], () => ({
             diameter: L("holeDiameter"),
             spacingX: L("holeSpacingX"),
@@ -318,6 +420,14 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
       message: `at most ${MAX_ASSEMBLY_COMPONENTS} parts per assembly`,
     });
   }
+  const ids = new Set(components.map((c) => c.id));
+  spec.joints.forEach((j, i) => {
+    if (!ids.has(j.a) || !ids.has(j.b) || j.a === j.b)
+      issues.push({
+        path: `joints.${i}`,
+        message: `joint ${j.id} must join two different parts of this design`,
+      });
+  });
   const names = new Set<string>();
   for (const c of components) {
     const key = c.name

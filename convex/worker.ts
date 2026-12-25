@@ -3,6 +3,8 @@ import { canTransition, isTerminal, JOB_LEASE_MS, type JobStatus } from "@formgr
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { appError, requireWorker } from "./permissions";
+import { meter } from "./lib/governance";
+import { recordError } from "./lib/errors";
 import {
   artifactKind,
   bodyInspection,
@@ -461,6 +463,21 @@ async function saveRevision(ctx: MutationCtx, job: Doc<"designJobs">, a: SavedRe
     await ctx.db.patch(documentId, { currentRevisionId: revisionId });
     await supersedeStaleProposals(ctx, project._id, revisionId);
   }
+  // Metering (5.4.2): engine time and stored bytes, to whoever asked for the job.
+  const payer = job.requestedBy ?? job.ownerId;
+  if (job.startedAt)
+    await meter(ctx, payer, "compute_ms", {
+      projectId: project._id,
+      amount: now - job.startedAt,
+      limit: false,
+    });
+  const stored = a.files.reduce((s, f) => s + f.bytes, 0);
+  if (stored)
+    await meter(ctx, payer, "storage_bytes", {
+      projectId: project._id,
+      amount: stored,
+      limit: false,
+    });
   await ctx.db.patch(job._id, {
     status: "completed",
     stage: "completed",
@@ -562,6 +579,7 @@ async function failInternal(
   status: "failed" | "cancelled" = "failed",
 ): Promise<void> {
   const now = Date.now();
+  if (status === "failed") await recordError(ctx, `worker:${job.engine}`, error, job._id);
   await ctx.db.patch(job._id, {
     status,
     stage: status,

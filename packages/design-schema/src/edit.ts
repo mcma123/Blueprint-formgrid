@@ -23,6 +23,21 @@ export const PARAMETER_GROUP: Readonly<Record<string, FeatureGroup>> = {
   thickness: "body",
   diameter: "body",
   cornerRadius: "body",
+  chamferSize: "body",
+  outerDiameter: "body",
+  bottomLength: "body",
+  bottomWidth: "body",
+  topLength: "body",
+  topWidth: "body",
+  diameter1: "body",
+  length1: "body",
+  diameter2: "body",
+  length2: "body",
+  diameter3: "body",
+  length3: "body",
+  diameter4: "body",
+  length4: "body",
+  innerDiameter: "body",
   wallThickness: "shell",
   holeDiameter: "holes",
   holeSpacingX: "holes",
@@ -44,6 +59,27 @@ export function flattenRecipe(recipe: MechanicalRecipe): Record<string, number> 
       break;
     case "cylinder":
       Object.assign(out, { diameter: recipe.diameter, height: recipe.height });
+      break;
+    case "taper":
+      Object.assign(out, {
+        bottomLength: recipe.bottomLength,
+        bottomWidth: recipe.bottomWidth,
+        topLength: recipe.topLength,
+        topWidth: recipe.topWidth,
+        height: recipe.height,
+      });
+      break;
+    case "shaft":
+      recipe.steps.forEach((st, i) =>
+        Object.assign(out, { [`diameter${i + 1}`]: st.diameter, [`length${i + 1}`]: st.length }),
+      );
+      break;
+    case "tube":
+      Object.assign(out, {
+        outerDiameter: recipe.outerDiameter,
+        innerDiameter: recipe.innerDiameter,
+        height: recipe.height,
+      });
       break;
     case "plate":
       Object.assign(out, {
@@ -130,8 +166,14 @@ export function diffSpecifications(
   next: DesignSpecification,
 ): DiffResult {
   const rounded = (sp: DesignSpecification) =>
-    sp.components.some((c) => c.parameters.cornerRadius !== undefined) ||
-    sp.parameters.cornerRadius !== undefined;
+    sp.components.some(
+      (c) =>
+        c.parameters.cornerRadius !== undefined ||
+        c.parameters.chamferSize !== undefined ||
+        c.type === "tube" ||
+        c.type === "shaft" ||
+        c.type === "taper",
+    ) || sp.parameters.cornerRadius !== undefined;
   if (rounded(parent) || rounded(next))
     return {
       ok: false,

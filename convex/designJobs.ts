@@ -6,7 +6,7 @@ import { postSystemMessage } from "./lib/chat";
 export const listForProject = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    await requireProject(ctx, projectId);
+    await requireProject(ctx, projectId, "view");
     return await ctx.db
       .query("designJobs")
       .withIndex("by_project_created", (q) => q.eq("projectId", projectId))
@@ -17,7 +17,7 @@ export const listForProject = query({
 
 export const get = query({
   args: { jobId: v.id("designJobs") },
-  handler: async (ctx, { jobId }) => (await requireProjectChild(ctx, jobId)).doc,
+  handler: async (ctx, { jobId }) => (await requireProjectChild(ctx, jobId, "view")).doc,
 });
 
 /**
@@ -27,7 +27,7 @@ export const get = query({
 export const cancel = mutation({
   args: { jobId: v.id("designJobs") },
   handler: async (ctx, { jobId }) => {
-    const { doc: job, project } = await requireProjectChild(ctx, jobId);
+    const { doc: job, project } = await requireProjectChild(ctx, jobId, "edit");
     const now = Date.now();
     if (job.status === "queued") {
       await ctx.db.patch(jobId, {

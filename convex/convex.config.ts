@@ -21,6 +21,8 @@ const app = defineApp({
     S3_ACCESS_KEY_ID: optional,
     S3_SECRET_ACCESS_KEY: optional,
     SIGNED_URL_TTL_SECONDS: optional,
+    /** Phase 5: comma-separated usernames who may open the operations dashboard. */
+    OPS_USERNAMES: optional,
   },
 });
 app.use(auth);

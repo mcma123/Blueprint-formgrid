@@ -24,8 +24,8 @@
 | 1 | Functional proof of concept (mechanical MVP) | In progress | 2026-12-22 | | AI prompt path verified live with a real model (2026-12-25). Open: 1.5.9, 1.6.1, 1.7.1 and AC15 (Docker / S3) |
 | 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Exit gate complete. Open only: 2.7.11 (live explanation of a failing revision not yet exercised) |
 | 3 | Architectural BIM | In progress | 2026-12-25 | | Exit gate complete (prompt → IFC verified live). Open: 3.1.4 (Windmill, needs Docker), 3.4.5/3.7.2 (stairs, multi-storey: Phase 4) |
-| 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Exit gate complete. Open: joints (4.2.2), more solid features (4.2.5), execution adapter/Apify (4.5.2–3), OR-Tools (4.7.2), live Neo4j sync (4.8.4–5), imports (4.9.1–2) |
-| 5 | Collaboration & commercial readiness | Not started | | | |
+| 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Exit gate complete. Open: sweep (4.2.5), DXF import + studio import action (4.9.1); blocked: Apify (4.5.3), live Neo4j (4.8.4–5) |
+| 5 | Collaboration & commercial readiness | In progress | 2026-12-25 | | Exit gate complete. Open: community gallery/remix (5.2.4), billing (5.4.1) and pricing page (5.4.4) — no plans decided |
 | 6 | Deployment & operations hardening | Not started | | | |
 | 7 | Train mode: learn from existing blueprints | Not started | | | Requested 2026-12-25; last phase |
 | X | Cross-cutting (security, testing, docs) | Ongoing | | | |
@@ -550,14 +550,14 @@
 ### 4.2 Mechanical assemblies (§5.6)
 - [x] 4.2.1 Components and sub-assemblies
   > 2–12 parts per design, each in its own SolidCraft component, placed (quarter turns + translation); real-engine tests and live smoke:assembly.
-- [ ] 4.2.2 Joints / mates (as supported by the engine)
-  > OPEN: the engine has joints (joint.create, rigid/revolute/…), but they need joint origins tied to geometry; parts are placed, not jointed (ADR-009).
+- [x] 4.2.2 Joints / mates (as supported by the engine)
+  > Engine joint.as_built (rigid, revolute, slider, cylindrical, planar, ball) between placed parts; joint.list DOF checked against the type (revolute 1, rigid 0; real-engine test + live smoke:assembly). Motion studies are not run.
 - [x] 4.2.3 Assembly workspace mode
   > Assembly mode: parts measured where placed, interference result, change impact, "Isolate in 3D" (browser-checked).
 - [x] 4.2.4 Interference/collision check between components
   > Engine inspect.interference: an overlap of exactly π×10²×5 mm³ is caught; such a revision is never made current.
 - [ ] 4.2.5 Advanced features where the engine supports them: revolve, loft, sweep, fillet, chamfer, booleans
-  > PARTIAL: rounded vertical edges (solid.fillet, exact analytic volume, engine-tested). Revolve, loft, sweep, chamfer and booleans are not exposed yet.
+  > PARTIAL: fillet (rounded edges), chamfer (bevelled edges), boolean cut (tube), revolve (stepped shaft) and loft (tapered block), each with exact analytic volume on the real engine and offered to the agent. Sweep is not exposed yet.
 - [x] 4.2.6 Conveyor-system example prompt verified
   > "Create a mechanical assembly for a small conveyor system" through the live model: 9–11 placed parts (belt, rails, rollers, legs), no overlaps, validated, 3 of 3 runs.
 
@@ -582,10 +582,10 @@
 ### 4.5 Procurement agent & research (§11.6, §18)
 - [x] 4.5.1 `suppliers` and `partListings` tables with source URL and verification timestamp
   > `partListings` (supplier name, source URL, MPN, price, currency, availability, verifiedAt, verifiedBy); http(s) URL and ISO 4217 currency enforced.
-- [ ] 4.5.2 Generic execution adapter (local Docker / Windmill / Apify / compute)
-  > OPEN: jobs run on the ADR-004 local runner; a generic adapter for Windmill/Apify/remote compute is not built.
+- [x] 4.5.2 Generic execution adapter (local Docker / Windmill / Apify / compute)
+  > `@formgrid/execution` (ADR-010): local process and HTTP compute backends behind one interface, files SHA-256-checked and confined; the BIM worker runs through it, and a full house build on a remote compute service matched the local one. Windmill/Apify backends not configured (no accounts).
 - [ ] 4.5.3 Optional Apify actors for supplier and datasheet research
-  > OPEN (optional): no Apify actors; no automated supplier research.
+  > BLOCKED (optional): needs an Apify account and token; none provided. No automated supplier research is performed.
 - [x] 4.5.4 Citations and timestamps kept
   > Every verified BOM value carries the source URL, who entered it and the date; unsourced fields stay "not sourced".
 - [x] 4.5.5 Respect site terms and licensing; web content treated as untrusted
@@ -602,8 +602,8 @@
 ### 4.7 Dependency analysis & optimisation
 - [x] 4.7.1 Change-impact analysis between components
   > `changeImpact` over the spec relationships (transitive, with the path); shown per part in Assembly mode and as `bom.impact`.
-- [ ] 4.7.2 OR-Tools constraint optimisation for layouts/parameters
-  > OPEN: no OR-Tools optimisation yet (layouts are deterministic rules; parameters are user/agent chosen).
+- [x] 4.7.2 OR-Tools constraint optimisation for layouts/parameters
+  > CP-SAT room layout (OR-Tools 9.15, pinned): minimum areas/sides, aspect, adjacency, no overlaps; every answer re-checked with shapely, infeasible reported as such (Python + adapter tests). Not yet called by the architectural agent.
 
 ### 4.8 Optional Neo4j knowledge graph (§16)
 - [x] 4.8.1 Feature-flagged and not required to run
@@ -613,15 +613,15 @@
 - [x] 4.8.3 Relationship types (CONTAINS, CONNECTS_TO, DEPENDS_ON, SUPPORTS, ADJACENT_TO, PART_OF, MADE_OF, SATISFIES, VIOLATES, REQUIRES, AFFECTS, SUPPLIED_BY)
   > Relationship types modelled; spec relations map to DEPENDS_ON/PART_OF/CONTAINS/CONNECTS_TO/ADJACENT_TO.
 - [ ] 4.8.4 Sync from CAD/BIM (which stay authoritative)
-  > PARTIAL: idempotent Cypher (MERGE on stable keys) per revision via `bom.graph` and the Graph download; not yet pushed to a running Neo4j (none installed).
+  > PARTIAL: idempotent Cypher (MERGE on stable keys) per revision via `bom.graph` and the Graph download; not yet pushed to a running Neo4j (none installed). BLOCKED on a Neo4j server.
 - [ ] 4.8.5 Queries: dependencies, spatial, impact, hierarchy, materials, alternatives, traceability
-  > PARTIAL: query templates for dependencies, impact, hierarchy, materials, traceability, spatial; not run against Neo4j yet.
+  > PARTIAL: query templates for dependencies, impact, hierarchy, materials, traceability, spatial; not run against Neo4j yet. BLOCKED on a Neo4j server.
 
 ### 4.9 Import/export expansion (§20)
 - [ ] 4.9.1 Import: STEP, IGES, STL, OBJ, IFC, DXF (each verified)
-  > OPEN: no import path yet (file uploads stay attachments).
-- [ ] 4.9.2 Export: IGES, OBJ, DXF, PDF, JSON spec (each verified)
-  > PARTIAL: IGES, OBJ and 3MF verified (engine-tested, signature checks, live smoke); DXF/PDF for drawings (Phase 2); JSON spec download. Not yet: separate assembly drawings.
+  > PARTIAL: STEP and IGES (exact volume), STL and OBJ (within 0.04%) round-tripped through the real engine; IFC read by IfcOpenShell (same room areas as built, schema checked). Imports are capped at "requires engineering review". Not yet: DXF, and an "import this attachment" action in the studio.
+- [x] 4.9.2 Export: IGES, OBJ, DXF, PDF, JSON spec (each verified)
+  > IGES, OBJ and 3MF (engine-tested, signature checks, live smoke); drawing SVG/PDF/DXF for parts and now assemblies (views, section, title block; real-engine test); JSON spec download.
 
 ### Phase 4 Exit Gate
 - [x] Reference test: simple mechanical assembly
@@ -640,37 +640,58 @@
 **Goal:** Multi-user organisations, sharing, review workflows and production readiness (§23 Phase 5).
 
 ### 5.1 Organisations & roles
-- [ ] 5.1.1 `organizations` table: membership, roles, settings
-- [ ] 5.1.2 Role-based authorisation (owner, editor, viewer, reviewer)
-- [ ] 5.1.3 Organisation-level project isolation
+- [x] 5.1.1 `organizations` table: membership, roles, settings
+  > `organizations` + `orgMembers` (owner/admin/member, at least one owner kept), settings (share links allowed); dashboard panel to create orgs and manage members.
+- [x] 5.1.2 Role-based authorisation (owner, editor, viewer, reviewer)
+  > `requireProject(ctx, id, view|review|edit|manage)` on every project function; owner/editor/reviewer/viewer (ADR-011); 41 backend tests + live smoke:collab.
+- [x] 5.1.3 Organisation-level project isolation
+  > Projects carry an optional org; members of another org get NOT_FOUND (backend test + live: two orgs cannot see each other's projects).
 
 ### 5.2 Collaboration & sharing
-- [ ] 5.2.1 Invite collaborators to projects
-- [ ] 5.2.2 Shared projects view on the dashboard
-- [ ] 5.2.3 Project share links with permission levels
+- [x] 5.2.1 Invite collaborators to projects
+  > Invite by username with a role; invitee accepts or declines from the dashboard; owner can withdraw (backend + live).
+- [x] 5.2.2 Shared projects view on the dashboard
+  > "Shared with you" on the dashboard: invitations, links and org projects, with role and owner (browser-checked).
+- [x] 5.2.3 Project share links with permission levels
+  > Viewer/reviewer links, 1–30 days, token shown once and stored only as SHA-256, revocable, /app/join route (backend, live and browser).
 - [ ] 5.2.4 Community gallery submissions and remix where permitted
+  > OPEN: no community gallery submissions or remix yet (the landing gallery shows labelled seeded projects).
 
 ### 5.3 Review & approval
-- [ ] 5.3.1 Review workflow on revisions
-- [ ] 5.3.2 Professional approval tracking backed by genuine review records only
-- [ ] 5.3.3 Audit logs
+- [x] 5.3.1 Review workflow on revisions
+  > Reviews per revision: comment, request changes, approve (refused on a failed revision); Reviews panel in the studio (browser-checked).
+- [x] 5.3.2 Professional approval tracking backed by genuine review records only
+  > Approvals come only from review records (real signed-in reviewer, role, time); credentials self-declared and labelled unverified; validation status never changed; nothing called certified.
+- [x] 5.3.3 Audit logs
+  > `auditLog`: sharing, membership, org moves, archive, delete, restore, reviews; Activity tab for owners, org log for org admins.
 
 ### 5.4 Commercial features
 - [ ] 5.4.1 Billing integration (if required)
-- [ ] 5.4.2 Usage metering (jobs, compute, storage)
-- [ ] 5.4.3 Rate limiting per user/org
+  > OPEN: not required yet — no plans or payment provider decided; nothing billed or faked.
+- [x] 5.4.2 Usage metering (jobs, compute, storage)
+  > `usageEvents`: messages, jobs, engine time and stored bytes per requesting user; "Your usage" panel (live: 3.7 s and 4.3 MB metered to the editor).
+- [x] 5.4.3 Rate limiting per user/org
+  > Per-user windows (30 messages/min, 20 jobs/10 min, links, invitations) → RATE_LIMITED (backend + live).
 - [ ] 5.4.4 Pricing page wired to real plans
+  > OPEN: no pricing page — there are no real plans to wire it to.
 
 ### 5.5 Production monitoring
-- [ ] 5.5.1 Structured logging across services
-- [ ] 5.5.2 Metrics and alerting
-- [ ] 5.5.3 Error tracking
+- [x] 5.5.1 Structured logging across services
+  > `@formgrid/shared` JSON logger (ts, level, service, msg, fields; secrets redacted, tested) in the CAD and BIM workers, agent and API; Convex alerts log JSON lines.
+- [x] 5.5.2 Metrics and alerting
+  > Worker heartbeats; metrics from the job table (queue, oldest, per-engine completions/failures, p50/p95); 3 alert rules every minute by cron. Alerts are recorded and logged; e-mail/chat delivery not set up.
+- [x] 5.5.3 Error tracking
+  > Failures grouped by service + code + normalised message with counts and first/last seen; workers report poll-loop errors; shown on /app/ops.
 
 ### Phase 5 Exit Gate
-- [ ] Two orgs cannot see each other's projects (authorisation tests)
-- [ ] Shared project access works with correct role limits
-- [ ] Review workflow records real reviewers and timestamps
-- [ ] Monitoring dashboards live
+- [x] Two orgs cannot see each other's projects (authorisation tests)
+  > Backend test and live smoke:collab: NOT_FOUND across organisations.
+- [x] Shared project access works with correct role limits
+  > Viewer/reviewer cannot edit, editor cannot share or delete, removal revokes access (backend + live).
+- [x] Review workflow records real reviewers and timestamps
+  > Reviewer name, role and time on each record; summary from records only (backend, live, browser).
+- [x] Monitoring dashboards live
+  > /app/ops for operators: both workers alive, per-engine metrics, alert state, grouped errors (browser-checked).
 
 ---
 
@@ -835,3 +856,5 @@
 | 2026-12-25 | Phases 1–3 | Model configured (OpenRouter deepseek-v4.1-flash-1214); live AI check 13/13. Ticked 1.11.2–4, 1.11.8, 1.14.1, AC2, AC3, 2.1.3, 3.8.1 and the Phase 3 prompt exit item | Claude |
 | 2026-12-25 | Phase 4 | Ticked 4.1.1–4.1.3, 4.4.1–4.4.5 and 2 of 4 exit-gate items. Added Phase 7 (Train mode). Fixed: a late agent failure could overwrite a finished reply | Claude |
 | 2026-12-25 | Phase 4 | Ticked 4.2.1, 4.2.3, 4.2.4, 4.2.6, 4.3.1–2, 4.5.1, 4.5.4–5, 4.6.1–3, 4.7.1, 4.8.1–3 and the last 2 exit-gate items. Fixed: grounded first part could not be moved | Claude |
+| 2026-12-25 | Phase 4 | Ticked 4.2.2 (joints), 4.5.2 (execution adapter), 4.7.2 (OR-Tools), 4.9.2 (assembly drawings). 4.2.5 (chamfer, boolean, revolve, loft) and 4.9.1 (STEP/IGES/STL/OBJ/IFC import) partial. 4.5.3 and 4.8.4–5 blocked (no Apify account, no Neo4j server) | Claude |
+| 2026-12-25 | Phase 5 | Ticked 5.1.1–3, 5.2.1–3, 5.3.1–3, 5.4.2–3, 5.5.1–3 and all 4 exit-gate items. Open: 5.2.4 gallery/remix, 5.4.1 billing, 5.4.4 pricing (no plans) | Claude |

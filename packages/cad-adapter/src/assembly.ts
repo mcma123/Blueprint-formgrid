@@ -1,4 +1,4 @@
-import { resolveMechanicalComponents } from "@formgrid/design-schema";
+import { JOINT_DOF, resolveMechanicalComponents } from "@formgrid/design-schema";
 import { placeBox, validateAssembly, type EngineInterference } from "@formgrid/geometry-validation";
 import { CadError } from "./errors.js";
 import { engineMaterialName } from "./materials.js";
@@ -11,6 +11,7 @@ import {
   type ProducedFile,
 } from "./pipeline.js";
 import { CadSession } from "./session.js";
+import { makeDrawing, type DrawingResult } from "./drawing.js";
 import { translateComponent, type TranslatedDesign } from "./translator.js";
 
 /**
@@ -33,11 +34,23 @@ export interface AssemblyPartResult {
   massG?: number;
 }
 
+export interface AssemblyJointResult {
+  id: string;
+  name: string;
+  type: string;
+  a: string;
+  b: string;
+  /** Degrees of freedom the engine reports for part b after all joints. */
+  dof: number | null;
+  expectedDof: number;
+}
+
 export interface AssemblyResult extends DesignResult {
   assembly: {
     parts: AssemblyPartResult[];
     interferences: EngineInterference[];
     pairsChecked: number;
+    joints: AssemblyJointResult[];
   };
 }
 
@@ -137,6 +150,48 @@ export async function buildAssemblyFromSpec(opts: BuildOptions): Promise<Assembl
       });
     }
 
+    // Joints (Phase 4): made where the parts are, so nothing moves; the engine reports DOF.
+    const occurrenceOf = new Map(placed.map((p) => [p.id, p.occurrence]));
+    const joints: AssemblyJointResult[] = [];
+    const toMm: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+    for (const j of opts.spec.joints) {
+      const made = await run<{ name: string }>("joint.as_built", {
+        type: j.type,
+        a: occurrenceOf.get(j.a)!,
+        b: occurrenceOf.get(j.b)!,
+        name: j.id,
+        at: { frame: { origin: j.origin.map((v) => v * toMm[opts.spec.units]!), z: AXIS[j.axis] } },
+      });
+      joints.push({
+        id: j.id,
+        name: made.name,
+        type: j.type,
+        a: j.a,
+        b: j.b,
+        dof: null,
+        expectedDof: JOINT_DOF[j.type] ?? 0,
+      });
+    }
+    let jointErrors: string[] = [];
+    if (joints.length) {
+      const list = await session.command<{
+        dof: { occurrence: number; dof: number }[];
+        errors: unknown[];
+        conflicts: unknown[];
+        joints: { name: string; type: string }[];
+      }>("joint.list", {});
+      for (const j of joints) {
+        j.dof = list.dof.find((d) => d.occurrence === occurrenceOf.get(j.b))?.dof ?? null;
+        if (!list.joints.some((x) => x.name === j.name && x.type === j.type))
+          jointErrors.push(`${j.id}: not in the engine's joint list`);
+      }
+      jointErrors = [
+        ...jointErrors,
+        ...list.errors.map((e) => JSON.stringify(e)),
+        ...list.conflicts.map((c) => `conflict: ${JSON.stringify(c)}`),
+      ];
+    }
+
     await opts.onStage?.("validating");
     const inspection = await session.inspect();
     const measure = await session.measure();
@@ -150,6 +205,37 @@ export async function buildAssemblyFromSpec(opts: BuildOptions): Promise<Assembl
       budget_exceeded: boolean;
       pairs_intersected: number;
     }>("inspect.interference", {});
+
+    // Assembly drawing (4.9.2): standard views, section, title block and notes of the whole
+    // assembly; per-part dimensions live in the parts' own measurements and the BOM.
+    let drawing: DrawingResult | null = null;
+    let drawingError: string | null = null;
+    if (opts.drawing) {
+      await opts.onStage?.("drawing");
+      const lo = [0, 1, 2].map((i) => Math.min(...measure.bodies.map((b) => b.bbox.min[i]!))) as [
+        number,
+        number,
+        number,
+      ];
+      const hi = [0, 1, 2].map((i) => Math.max(...measure.bodies.map((b) => b.bbox.max[i]!))) as [
+        number,
+        number,
+        number,
+      ];
+      try {
+        drawing = await makeDrawing(session, {
+          ...opts.drawing,
+          features: [],
+          bboxMin: lo,
+          bboxMax: hi,
+          holes: [],
+          fileBase: opts.fileBase,
+        });
+      } catch (e) {
+        if (e instanceof CadError && (e.code === "TIMEOUT" || e.code === "ENGINE_CRASHED")) throw e;
+        drawingError = e instanceof Error ? e.message : String(e);
+      }
+    }
 
     await opts.onStage?.("saving");
     const files: ProducedFile[] = [];
@@ -166,6 +252,7 @@ export async function buildAssemblyFromSpec(opts: BuildOptions): Promise<Assembl
       const out = await session.export(opts.fileBase, format, opts.meshQuality ?? "standard");
       files.push(await describeFile(format, out.path));
     }
+    for (const f of drawing?.files ?? []) files.push(await describeFile(f.kind, f.path));
 
     const validation = validateAssembly({
       parts: placed.map((p) => ({
@@ -186,12 +273,55 @@ export async function buildAssemblyFromSpec(opts: BuildOptions): Promise<Assembl
       exports: await Promise.all(files.map(exportCheck)),
       materials,
     });
-    validation.findings.push({
-      check: "drawing",
-      severity: "info",
-      message:
-        "assembly drawings are not generated yet; each part's dimensions are in the model and the BOM",
-    });
+    if (joints.length) {
+      const wrong = joints.filter(
+        (j) => j.dof !== j.expectedDof && opts.spec.joints.filter((x) => x.b === j.b).length === 1,
+      );
+      const problems = [
+        ...jointErrors,
+        ...wrong.map(
+          (j) =>
+            `${j.id}: ${j.type} leaves ${j.b} ${j.dof ?? "?"} degrees of freedom, expected ${j.expectedDof}`,
+        ),
+      ];
+      validation.findings.push(
+        problems.length
+          ? { check: "joints", severity: "error", message: problems.join("; ") }
+          : {
+              check: "joints",
+              severity: "info",
+              message: joints
+                .map((j) => `${j.id}: ${j.type} ${j.a}–${j.b}, ${j.dof} DOF`)
+                .join("; "),
+            },
+      );
+      if (problems.length) validation.status = "validation_failed";
+    }
+    if (drawingError) {
+      validation.findings.push({
+        check: "drawing",
+        severity: "warning",
+        message: `the engine could not make the assembly drawing: ${drawingError}`,
+      });
+      if (validation.status === "geometry_validated")
+        validation.status = "requires_engineering_review";
+    } else if (drawing) {
+      const bad = drawing.check.filter((c) => c.kind === "lost" || c.kind === "dangling");
+      validation.findings.push(
+        bad.length
+          ? {
+              check: "drawing",
+              severity: "warning",
+              message: bad.map((c) => `${c.kind}: ${c.why}`).join("; "),
+            }
+          : {
+              check: "drawing",
+              severity: "info",
+              message:
+                "assembly drawing: standard views and section of the whole assembly; part sizes are in the BOM",
+            },
+      );
+    }
     const totalMass = placed.every((p) => p.massG !== undefined)
       ? placed.reduce((a, p) => a + (p.massG ?? 0), 0)
       : null;
@@ -203,7 +333,7 @@ export async function buildAssemblyFromSpec(opts: BuildOptions): Promise<Assembl
       detail: null,
       inspection,
       validation,
-      drawing: null,
+      drawing,
       files,
       material:
         totalMass !== null ? { name: "per part", massG: totalMass, densityGPerCm3: 0 } : null,
@@ -212,6 +342,7 @@ export async function buildAssemblyFromSpec(opts: BuildOptions): Promise<Assembl
         parts: placed,
         interferences: interference.interferences,
         pairsChecked: interference.pairs_intersected,
+        joints,
       },
     };
   } finally {

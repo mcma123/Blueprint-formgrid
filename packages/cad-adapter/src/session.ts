@@ -314,6 +314,31 @@ export class CadSession {
     return { path: r.path, bytes: r.bytes };
   }
 
+  /**
+   * Import a file that is already inside this session's working folder (Phase 4, 4.9.1). Like
+   * save and export, a typed method with a path built here, never an allowlisted command; the
+   * engine's own file scope (--require-allow-path) refuses anything outside the folder as well.
+   */
+  async importFile(
+    baseName: string,
+    extension: "step" | "stp" | "igs" | "iges" | "stl" | "obj",
+  ): Promise<unknown> {
+    const path = this.filePath(baseName, extension);
+    // STEP and IGES: the engine's own reader, flattened to bodies of one component.
+    // STL and OBJ: read as mesh bodies, coordinates in millimetres.
+    const brep =
+      extension === "step" || extension === "stp" || extension === "igs" || extension === "iges";
+    return brep
+      ? this.tool("call_command", {
+          id: "file.insert_step",
+          params: { path, flatten: true, link: false, name: "Imported" },
+        })
+      : this.tool("call_command", {
+          id: "file.insert_mesh",
+          params: { path, units: "mm", name: "Imported" },
+        });
+  }
+
   async screenshot(baseName: string): Promise<WrittenFile> {
     const path = this.filePath(baseName, "png");
     await this.tool("screenshot", { source: "model", path, width: 800, height: 600, fit: true });

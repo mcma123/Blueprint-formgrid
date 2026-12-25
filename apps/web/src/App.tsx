@@ -26,6 +26,8 @@ const wait = (el: ReactNode) => (
   </Suspense>
 );
 import { Docs } from "./pages/Docs";
+import { Join } from "./pages/Join";
+const Ops = lazy(() => import("./pages/Ops").then((m) => ({ default: m.Ops })));
 
 function RequireAuth() {
   const { isLoading, isAuthenticated } = useConvexAuth();
@@ -55,6 +57,8 @@ const router = createBrowserRouter([
         children: [
           { path: "/app", element: <Dashboard /> },
           { path: "/app/p/:projectId", element: wait(<Studio />) },
+          { path: "/app/join/:token", element: <Join /> },
+          { path: "/app/ops", element: wait(<Ops />) },
         ],
       },
       { path: "*", element: <Navigate to="/" replace /> },

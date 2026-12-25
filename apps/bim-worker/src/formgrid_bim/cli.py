@@ -88,6 +88,11 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--spec", required=True, type=Path)
     b.add_argument("--out", required=True, type=Path)
     b.add_argument("--revision", type=int, default=1)
+    imp = sub.add_parser("import-ifc")
+    imp.add_argument("--file", required=True, type=Path)
+    imp.add_argument("--out", required=True, type=Path)
+    opt = sub.add_parser("optimise-layout")
+    opt.add_argument("--request", required=True, type=Path)
     sub.add_parser("version")
     args = ap.parse_args(argv)
     if args.cmd == "version":
@@ -96,6 +101,17 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": True, "ifcopenshell": ifcopenshell.version, "python": sys.version.split()[0]}))
         return 0
     try:
+        if args.cmd == "optimise-layout":
+            from .optimise import optimise_layout
+
+            print(json.dumps(optimise_layout(json.loads(args.request.read_text(encoding="utf-8")))))
+            return 0
+        if args.cmd == "import-ifc":
+            from .ifc_import import import_ifc
+
+            r = import_ifc(args.file, args.out)
+            print(json.dumps(r))
+            return 0 if r["ok"] else 2
         print(json.dumps(run_build(args.spec, args.out, args.revision)))
         return 0
     except SpecError as e:

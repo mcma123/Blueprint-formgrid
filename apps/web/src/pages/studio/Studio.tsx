@@ -17,6 +17,7 @@ import {
   Scan,
   Scissors,
   Shrink,
+  Users,
 } from "lucide-react";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
@@ -41,6 +42,8 @@ import { PropertiesPanel } from "./PropertiesPanel";
 import { BottomPanel, type BottomTab } from "./BottomPanel";
 import { DrawingView } from "./DrawingView";
 import { HistoryView } from "./HistoryView";
+import { ShareDialog } from "./ShareDialog";
+import { ReviewsPanel } from "./ReviewsPanel";
 import { ValidationView } from "./ValidationView";
 import { ArchitectureView } from "./ArchitectureView";
 import { BuildingForm } from "./BuildingForm";
@@ -114,6 +117,8 @@ export function Studio() {
   const { projectId: rawId } = useParams();
   const projectId = rawId as Id<"projects">;
   const project = useQuery(api.projects.get, { projectId });
+  const [shareOpen, setShareOpen] = useState(false);
+  const canEdit = project ? project.role === "owner" || project.role === "editor" : false;
   const viewer = useQuery(api.users.viewer);
   const revisions = useQuery(api.revisions.listForProject, { projectId });
   const jobs = useQuery(api.designJobs.listForProject, { projectId });
@@ -561,10 +566,29 @@ export function Studio() {
         <span className="label-tech hidden text-[9px] text-[var(--ws-muted)] md:inline">
           {CATEGORY_LABEL[project.category]}
         </span>
+        {project.role !== "owner" && (
+          <span
+            className="label-tech border border-[var(--ws-border)] px-1.5 py-0.5 text-[9px] text-[var(--ws-accent)]"
+            title="Your role on this project"
+          >
+            {project.role}
+          </span>
+        )}
+        {project.orgName && (
+          <span className="label-tech hidden text-[9px] text-[var(--ws-muted)] lg:inline">
+            {project.orgName}
+          </span>
+        )}
         <nav aria-label="Workspace modes" className="mx-auto">
           <Tabs label="Workspace modes" value={mode} onChange={setMode} items={modes} />
         </nav>
         <div className="flex items-center gap-1">
+          <button
+            onClick={() => setShareOpen(true)}
+            className="label-tech mr-2 flex items-center gap-1 border border-[var(--ws-border)] px-2 py-1 text-[9.5px] text-[var(--ws-text)] hover:border-[var(--ws-accent)]"
+          >
+            <Users size={12} /> Share
+          </button>
           <button
             aria-label="Toggle left panel (Alt+1)"
             title="Left panel (Alt+1)"
@@ -605,6 +629,12 @@ export function Studio() {
           </select>
         </div>
       </header>
+      <ShareDialog
+        projectId={projectId}
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        orgId={project.orgId}
+      />
 
       {activeJob && (
         <div
@@ -648,6 +678,7 @@ export function Studio() {
               {leftTab === "chat" && (
                 <ChatPanel
                   projectId={projectId}
+                  readOnly={!canEdit}
                   onOpenJob={(id) => {
                     setFocusJob(id);
                     setBottomTab("jobs");
@@ -655,14 +686,19 @@ export function Studio() {
                   }}
                 />
               )}
-              {leftTab === "parameters" && architectural && (
+              {leftTab === "parameters" && !canEdit && (
+                <p className="p-3 text-[12px] text-[var(--ws-muted)]">
+                  Your role ({project.role}) can view the design but not change its parameters.
+                </p>
+              )}
+              {leftTab === "parameters" && canEdit && architectural && (
                 <BuildingForm
                   projectId={projectId}
                   spec={spec?.spec}
                   currentRevisionNumber={revisions?.find((r) => r._id === currentId)?.number}
                 />
               )}
-              {leftTab === "parameters" && !architectural && (
+              {leftTab === "parameters" && canEdit && !architectural && (
                 <ParametersPanel
                   projectId={projectId}
                   spec={spec?.spec}
@@ -725,6 +761,7 @@ export function Studio() {
             ) : (
               <PropertiesPanel revision={revisionId ? revision : null} selected={selected} />
             )}
+            {revisionId && <ReviewsPanel revisionId={revisionId} />}
           </div>
         </Panel>
       </Group>

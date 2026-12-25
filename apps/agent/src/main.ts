@@ -6,9 +6,12 @@ const { createAgentServer } = await import("./server.js");
 const { createMastraExplainer } = await import("./explainAgent.js");
 const { createMastraArchitect } = await import("./architectAgent.js");
 
+const { createLogger } = await import("@formgrid/shared");
+const logger = createLogger("agent");
+
 const secret = process.env.AGENT_SECRET;
 if (!secret || secret.length < 24) {
-  console.error("AGENT_SECRET must be set (at least 24 characters).");
+  logger.error("AGENT_SECRET must be set (at least 24 characters)");
   process.exit(1);
 }
 const model = process.env.AGENT_MODEL ?? DEFAULT_MODEL;
@@ -23,9 +26,13 @@ createAgentServer({
   explain,
   architect,
   model,
+  logger,
   notConfiguredReason: `No language model is configured: ${model} needs ${ready.envVar ?? "a provider key"} on the agent service. The manual parameter and building forms still work.`,
 }).listen(port, "127.0.0.1", () => {
-  console.log(
-    `formgrid agent on http://127.0.0.1:${port} model=${model} ${ready.ok ? "ready" : `NOT CONFIGURED (${ready.envVar} missing)`}`,
-  );
+  logger.info("listening", {
+    url: `http://127.0.0.1:${port}`,
+    model,
+    modelReady: ready.ok,
+    ...(ready.ok ? {} : { missing: ready.envVar }),
+  });
 });

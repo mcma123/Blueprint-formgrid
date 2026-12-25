@@ -170,3 +170,47 @@ export function placeBox(
   ];
   return { min: lo, max: hi };
 }
+
+/**
+ * Imported geometry (Phase 4, 4.9.1): there is no specification, so nothing can be "validated"
+ * against intent. Checks what can be checked (bodies exist, closed solids, positive volume,
+ * exports verified) and caps the result at "requires engineering review".
+ */
+export function validateImport(input: {
+  format: string;
+  bodies: MeasuredBody[];
+  exports: ExportCheck[];
+}): DesignValidationReport {
+  const findings: Finding[] = [];
+  const open = input.bodies.filter((b) => !b.closed);
+  findings.push({
+    check: "importedGeometry",
+    severity: "warning",
+    message: `imported from .${input.format}: ${input.bodies.length} bod${input.bodies.length === 1 ? "y" : "ies"} measured by the engine; there is no specification to compare them with, so an engineer must review the design intent`,
+  });
+  findings.push(
+    open.length
+      ? {
+          check: "closedSolid",
+          severity: input.format === "stl" || input.format === "obj" ? "warning" : "error",
+          message: `not closed solids: ${open.map((b) => b.name).join(", ")}`,
+        }
+      : {
+          check: "closedSolid",
+          severity: "info",
+          message: "every imported body is a closed solid",
+        },
+  );
+  const empty = input.bodies.filter((b) => !(b.volume_mm3 > 0));
+  if (empty.length)
+    findings.push({
+      check: "volume",
+      severity: "error",
+      message: `no volume: ${empty.map((b) => b.name).join(", ")}`,
+    });
+  for (const x of input.exports) findings.push(checkExport(x));
+  const status = findings.some((f) => f.severity === "error")
+    ? "validation_failed"
+    : "requires_engineering_review";
+  return { status, findings };
+}

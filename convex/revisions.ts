@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { appError, requireProject, requireProjectChild } from "./permissions";
+import { audit } from "./lib/governance";
 import { checkSpecification, enqueueBuild } from "./lib/build";
 import { postSystemMessage } from "./lib/chat";
 import { supersedeStaleProposals } from "./proposals";
@@ -16,7 +17,7 @@ const ACTIVE = ["queued", "running", "validating", "exporting"] as const;
 export const listForProject = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    await requireProject(ctx, projectId);
+    await requireProject(ctx, projectId, "view");
     const revs = await ctx.db
       .query("designRevisions")
       .withIndex("by_project_number", (q) => q.eq("projectId", projectId))
@@ -60,7 +61,7 @@ async function artifactsOf(ctx: QueryCtx, revisionId: Id<"designRevisions">) {
 export const get = query({
   args: { revisionId: v.id("designRevisions") },
   handler: async (ctx, { revisionId }) => {
-    const { doc: rev, project } = await requireProjectChild(ctx, revisionId);
+    const { doc: rev, project } = await requireProjectChild(ctx, revisionId, "view");
     const report = await ctx.db
       .query("validationReports")
       .withIndex("by_revision", (q) => q.eq("revisionId", revisionId))
@@ -91,8 +92,8 @@ export const get = query({
 export const compare = query({
   args: { a: v.id("designRevisions"), b: v.id("designRevisions") },
   handler: async (ctx, { a, b }) => {
-    const ra = (await requireProjectChild(ctx, a)).doc;
-    const rb = (await requireProjectChild(ctx, b)).doc;
+    const ra = (await requireProjectChild(ctx, a, "view")).doc;
+    const rb = (await requireProjectChild(ctx, b, "view")).doc;
     if (ra.projectId !== rb.projectId)
       throw appError("INVALID_INPUT", "revisions of different projects");
     const keys = [...new Set([...ra.parameters, ...rb.parameters].map((p) => p.key))];
@@ -131,7 +132,7 @@ export const compare = query({
 export const restore = mutation({
   args: { revisionId: v.id("designRevisions") },
   handler: async (ctx, { revisionId }) => {
-    const { doc: src, project } = await requireProjectChild(ctx, revisionId);
+    const { doc: src, project } = await requireProjectChild(ctx, revisionId, "edit");
     if (project.currentRevisionId === src._id) {
       throw appError("INVALID_STATE", `revision ${src.number} is already the current revision`);
     }
@@ -171,7 +172,7 @@ export const restore = mutation({
       createdBy: _by,
       ...state
     } = src;
-    const user = (await requireProject(ctx, project._id)).user;
+    const user = (await requireProject(ctx, project._id, "edit")).user;
     const newId = await ctx.db.insert("designRevisions", {
       ...state,
       number,
@@ -223,6 +224,12 @@ export const restore = mutation({
       project._id,
       `Revision ${number} restores revision ${src.number}: same native design, exports, drawing and validation result (${src.validationStatus.replace(/_/g, " ")}). Later revisions stay in the history.`,
     );
+    await audit(ctx, {
+      projectId: project._id,
+      actorId: user._id,
+      action: "revision.restore",
+      detail: `revision ${src.number} restored as ${number}`,
+    });
     return { revisionId: newId, number };
   },
 });
@@ -234,7 +241,7 @@ export const restore = mutation({
 export const duplicateToProject = mutation({
   args: { revisionId: v.id("designRevisions") },
   handler: async (ctx, { revisionId }) => {
-    const { doc: rev, project, user } = await requireProjectChild(ctx, revisionId);
+    const { doc: rev, project, user } = await requireProjectChild(ctx, revisionId, "edit");
     const spec = await ctx.db.get(rev.specificationId);
     const check = spec ? checkSpecification(spec.spec) : null;
     if (!check?.ok)
@@ -251,7 +258,12 @@ export const duplicateToProject = mutation({
     });
     await ctx.db.insert("conversations", { projectId: copyId, ownerId: user._id });
     const copy = await ctx.db.get(copyId);
-    await enqueueBuild(ctx, { project: copy!, spec: check.spec, source: "manual" });
+    await enqueueBuild(ctx, {
+      project: copy!,
+      spec: check.spec,
+      source: "manual",
+      requestedBy: user._id,
+    });
     return copyId;
   },
 });

@@ -10,7 +10,7 @@ import { appError, requireProject } from "./permissions";
 export const listForProject = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    await requireProject(ctx, projectId);
+    await requireProject(ctx, projectId, "view");
     return ctx.db
       .query("partListings")
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
@@ -31,7 +31,7 @@ export const addListing = mutation({
     availability: v.optional(v.string()),
   },
   handler: async (ctx, a) => {
-    const { user } = await requireProject(ctx, a.projectId);
+    const { user } = await requireProject(ctx, a.projectId, "edit");
     let url: URL;
     try {
       url = new URL(a.sourceUrl);
@@ -72,7 +72,7 @@ export const removeListing = mutation({
   handler: async (ctx, { listingId }) => {
     const l = await ctx.db.get(listingId);
     if (!l) throw appError("NOT_FOUND", "listing not found");
-    await requireProject(ctx, l.projectId);
+    await requireProject(ctx, l.projectId, "edit");
     await ctx.db.delete(listingId);
   },
 });

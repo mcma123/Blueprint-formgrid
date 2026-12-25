@@ -15,7 +15,7 @@ import { checkSpecification, enqueueBuild, enqueueBuildingBuild, revisionSpec } 
 export const current = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    const { project } = await requireProject(ctx, projectId);
+    const { project } = await requireProject(ctx, projectId, "view");
     if (project.currentRevisionId) {
       const rev = await ctx.db.get(project.currentRevisionId);
       if (rev) return await ctx.db.get(rev.specificationId);
@@ -40,7 +40,7 @@ export const submitManual = mutation({
     parameters: v.record(v.string(), v.number()),
   },
   handler: async (ctx, args) => {
-    const { project } = await requireProject(ctx, args.projectId);
+    const { project, user } = await requireProject(ctx, args.projectId, "edit");
     if (!(MECHANICAL_COMPONENT_TYPES as readonly string[]).includes(args.componentType)) {
       throw appError("INVALID_INPUT", `unsupported part type "${args.componentType}"`);
     }
@@ -67,7 +67,12 @@ export const submitManual = mutation({
       requiredExports: ["native_design", "step", "glb"],
     });
     if (!check.ok) throw appError("INVALID_INPUT", check.issues.join("; "));
-    return enqueueBuild(ctx, { project, spec: check.spec, source: "manual" });
+    return enqueueBuild(ctx, {
+      project,
+      spec: check.spec,
+      source: "manual",
+      requestedBy: user._id,
+    });
   },
 });
 
@@ -89,7 +94,7 @@ export const modifyParameters = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { project } = await requireProject(ctx, args.projectId);
+    const { project, user } = await requireProject(ctx, args.projectId, "edit");
     if (project.currentRevisionId !== args.baseRevisionId) {
       throw appError(
         "INVALID_STATE",
@@ -134,7 +139,12 @@ export const modifyParameters = mutation({
     ];
     const check = checkSpecification(next);
     if (!check.ok) throw appError("INVALID_INPUT", check.issues.join("; "));
-    return enqueueBuild(ctx, { project, spec: check.spec, source: "manual" });
+    return enqueueBuild(ctx, {
+      project,
+      spec: check.spec,
+      source: "manual",
+      requestedBy: user._id,
+    });
   },
 });
 
@@ -146,7 +156,7 @@ export const modifyParameters = mutation({
 export const submitBuilding = mutation({
   args: { projectId: v.id("projects"), spec: v.any() },
   handler: async (ctx, args) => {
-    const { project } = await requireProject(ctx, args.projectId);
+    const { project, user } = await requireProject(ctx, args.projectId, "edit");
     if (project.category !== "architectural")
       throw appError("INVALID_INPUT", "building specifications belong to architectural projects");
     const parsed = parseBuildingSpecification(args.spec);
@@ -160,7 +170,12 @@ export const submitBuilding = mutation({
       );
     if (parsed.spec.unresolvedQuestions.some((q) => q.blocking))
       throw appError("INVALID_INPUT", "the specification still has blocking questions");
-    return enqueueBuildingBuild(ctx, { project, spec: parsed.spec, source: "manual" });
+    return enqueueBuildingBuild(ctx, {
+      project,
+      spec: parsed.spec,
+      source: "manual",
+      requestedBy: user._id,
+    });
   },
 });
 
@@ -171,11 +186,16 @@ export const submitBuilding = mutation({
 export const submitSpec = mutation({
   args: { projectId: v.id("projects"), spec: v.any() },
   handler: async (ctx, args) => {
-    const { project } = await requireProject(ctx, args.projectId);
+    const { project, user } = await requireProject(ctx, args.projectId, "edit");
     if (project.category === "architectural")
       throw appError("INVALID_INPUT", "architectural projects take a building specification");
     const check = checkSpecification(args.spec);
     if (!check.ok) throw appError("INVALID_INPUT", check.issues.join("; ").slice(0, 1500));
-    return enqueueBuild(ctx, { project, spec: check.spec, source: "manual" });
+    return enqueueBuild(ctx, {
+      project,
+      spec: check.spec,
+      source: "manual",
+      requestedBy: user._id,
+    });
   },
 });

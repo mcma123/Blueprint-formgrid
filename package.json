@@ -21,7 +21,8 @@
     "demo:assets": "tsx infrastructure/scripts/build-demo-assets.ts",
     "smoke:bim": "tsx infrastructure/scripts/e2e-bim.ts",
     "smoke:agent": "tsx infrastructure/scripts/e2e-agent.ts",
-    "smoke:assembly": "tsx infrastructure/scripts/e2e-assembly.ts"
+    "smoke:assembly": "tsx infrastructure/scripts/e2e-assembly.ts",
+    "smoke:collab": "tsx infrastructure/scripts/e2e-collab.ts"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",

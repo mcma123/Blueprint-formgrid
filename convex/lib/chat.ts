@@ -11,7 +11,12 @@ export const MAX_MESSAGE_CHARS = 8000;
  */
 export async function postUserMessage(
   ctx: MutationCtx,
-  args: { projectId: Id<"projects">; content: string; attachmentIds: Id<"artifacts">[] },
+  args: {
+    projectId: Id<"projects">;
+    content: string;
+    attachmentIds: Id<"artifacts">[];
+    authorId?: Id<"users">;
+  },
 ): Promise<{ messageId: Id<"messages">; replyId: Id<"messages"> }> {
   const content = args.content.trim();
   if (!content) throw appError("INVALID_INPUT", "the message is empty");
@@ -34,6 +39,7 @@ export async function postUserMessage(
     conversationId: conversation._id,
     projectId: args.projectId,
     role: "user",
+    ...(args.authorId ? { authorId: args.authorId } : {}),
     content,
     status: "complete",
     attachmentIds: args.attachmentIds,

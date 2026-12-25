@@ -14,7 +14,7 @@ import { query, type QueryCtx } from "./_generated/server";
 import { requireProjectChild } from "./permissions";
 
 async function load(ctx: QueryCtx, revisionId: Doc<"designRevisions">["_id"]) {
-  const { doc: rev, project } = await requireProjectChild(ctx, revisionId);
+  const { doc: rev, project } = await requireProjectChild(ctx, revisionId, "view");
   const spec = await ctx.db.get(rev.specificationId);
   const rows = await ctx.db
     .query("partListings")

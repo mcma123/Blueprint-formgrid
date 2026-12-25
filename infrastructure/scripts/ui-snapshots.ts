@@ -608,6 +608,98 @@ async function buildingChecks() {
   await shot("36-arch-form");
 }
 
+/** Phase 5: sharing, reviews, dashboard collaboration panels, share-link route, operations. */
+async function collabChecks() {
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${projectId}` });
+  await waitFor(`document.querySelector('nav[aria-label="Workspace modes"]')`, 45000);
+  await clickButton("Share");
+  check(
+    "Share dialog lists the owner and offers invitations and links",
+    await waitFor(
+      `/Share project/i.test(document.body.innerText) && /Invite by username/i.test(document.body.innerText) && /People and links/i.test(document.body.innerText)`,
+      15000,
+    ),
+  );
+  await clickButton("Create link");
+  const link = (await waitFor(`document.querySelector('[data-testid=share-link]')`, 15000))
+    ? await evaluate<string>(`document.querySelector('[data-testid=share-link]').innerText`)
+    : "";
+  check(
+    "a share link is created and shown once",
+    /\/app\/join\/[0-9a-f]{64}$/.test(link),
+    link.replace(/[0-9a-f]{56}$/, "…"),
+  );
+  await sleep(500);
+  await shot("40-share");
+  await clickButton("Activity");
+  check(
+    "the owner sees the activity log",
+    await waitFor(`/share\\.link\\.create/.test(document.body.innerText)`, 10000),
+  );
+  await shot("41-activity");
+  await evaluate(`document.querySelector('dialog[open]')?.close(); true`);
+
+  check(
+    "Reviews panel shows on the revision",
+    await waitFor(`/Not a certification/.test(document.body.innerText)`, 15000),
+  );
+  await selectValue("Review decision", "approved");
+  await clickButton("Record review");
+  check(
+    "an approval is recorded with the reviewer's name",
+    await waitFor(`/Approved by ui_check_/.test(document.body.innerText)`, 15000),
+  );
+  await sleep(500);
+  await shot("42-reviews");
+
+  await cdp("Page.navigate", { url: link });
+  check(
+    "the share-link route opens the project",
+    await waitFor(`location.pathname === ${JSON.stringify(`/app/p/${projectId}`)}`, 20000),
+  );
+
+  await cdp("Page.navigate", { url: `${webUrl}/app` });
+  check(
+    "dashboard shows organisations and usage with limits",
+    await waitFor(
+      `/Organisations/i.test(document.body.innerText) && /Your usage, last 30 days/i.test(document.body.innerText) && /per 1 min/.test(document.body.innerText)`,
+      20000,
+    ),
+  );
+  await evaluate(`window.scrollTo(0, document.body.scrollHeight); true`);
+  await sleep(600);
+  await shot("43-dashboard-collab");
+
+  await cdp("Page.navigate", { url: `${webUrl}/app/ops` });
+  check(
+    "operations page refuses a non-operator",
+    await waitFor(`/operators only/.test(document.body.innerText)`, 20000),
+  );
+  const opsFile = ".data/ops-check.json";
+  if (existsSync(opsFile)) {
+    const { username, password } = JSON.parse(readFileSync(opsFile, "utf8"));
+    const r = await new ConvexHttpClient(convexUrl).mutation(api.auth.signInWithUsernamePassword, {
+      username,
+      password,
+    });
+    if (r.status === "complete") {
+      const ns = convexUrl.replace(/[^a-zA-Z0-9]/g, "");
+      await evaluate(`localStorage.setItem(${JSON.stringify(`__convexAuthJWT_${ns}`)}, ${JSON.stringify(r.tokens.accessToken)});
+        localStorage.setItem(${JSON.stringify(`__convexAuthRefreshToken_${ns}`)}, ${JSON.stringify(r.tokens.refreshToken)}); true`);
+      await cdp("Page.reload");
+      check(
+        "operations dashboard: live workers, job metrics and alert state",
+        await waitFor(
+          `/Workers alive/i.test(document.body.innerText) && /solidcraft/.test(document.body.innerText) && (document.querySelector('[data-testid=no-alerts]') || document.querySelector('[data-testid=alert]'))`,
+          20000,
+        ),
+      );
+      await sleep(600);
+      await shot("44-ops");
+    } else check("operator account signs in", false, r.status);
+  } else check("operator account exists (run pnpm smoke:collab first)", false);
+}
+
 const results: { check: string; ok: boolean; detail?: string }[] = [];
 const check = (name: string, ok: boolean, detail?: string) => {
   results.push({ check: name, ok, detail });
@@ -702,6 +794,7 @@ try {
 
   await buildingChecks();
   await assemblyChecks();
+  await collabChecks();
 
   check("no uncaught page exceptions", errors.length === 0, errors.slice(0, 3).join(" | "));
   if (recovered.length)

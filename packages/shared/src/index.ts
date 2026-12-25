@@ -2,3 +2,4 @@
 export * from "./storage.js";
 export * from "./jobs.js";
 export * from "./uploads.js";
+export * from "./log.js";

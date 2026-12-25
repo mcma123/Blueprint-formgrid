@@ -25,6 +25,7 @@ import {
   NON_RETRYABLE_ERRORS,
   type ObjectSigner,
   type StorageConfig,
+  createLogger,
 } from "@formgrid/shared";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api.js";
@@ -87,6 +88,10 @@ export class CadWorker {
   private registry!: CommandRegistry;
   private stopping = false;
 
+  private readonly logger = createLogger("cad-worker");
+  private lastBeat = 0;
+  private lastErrorReport = 0;
+
   constructor(private readonly cfg: WorkerConfig) {
     this.client = new ConvexHttpClient(cfg.convexUrl);
     this.signer = createSigner(cfg.storage);
@@ -96,8 +101,9 @@ export class CadWorker {
     this.engine = await locateEngine();
     this.registry = await CommandRegistry.discover(this.engine, this.cfg.cacheDir);
     await this.client.query(api.worker.ping, { secret: this.cfg.workerSecret });
-    console.log(
-      `[${this.cfg.workerId}] engine solidcraft ${this.engine.version}, ${this.registry.size} commands; connected to ${this.cfg.convexUrl}`,
+    this.logger.info(
+      `engine solidcraft ${this.engine.version}, ${this.registry.size} commands; connected to ${this.cfg.convexUrl}`,
+      { workerId: this.cfg.workerId },
     );
   }
 
@@ -105,10 +111,43 @@ export class CadWorker {
     this.stopping = true;
   }
 
+  /** Monitoring (5.5.2): at most every 30 s; a failed beat is logged, never fatal. */
+  private async heartbeat(): Promise<void> {
+    if (Date.now() - this.lastBeat < 30_000) return;
+    this.lastBeat = Date.now();
+    await this.client
+      .mutation(api.ops.heartbeat, {
+        secret: this.cfg.workerSecret,
+        workerId: this.cfg.workerId,
+        service: "cad-worker",
+        version: `solidcraft ${this.engine?.version ?? "?"}`,
+      })
+      .catch((e: unknown) =>
+        this.logger.warn("heartbeat failed", { workerId: this.cfg.workerId, err: e }),
+      );
+  }
+
+  /** Error tracking (5.5.3): poll-loop failures, at most one report a minute. */
+  private async reportPollError(e: unknown): Promise<void> {
+    if (Date.now() - this.lastErrorReport < 60_000) return;
+    this.lastErrorReport = Date.now();
+    const err = e instanceof Error ? e : new Error(String(e));
+    await this.client
+      .mutation(api.ops.reportError, {
+        secret: this.cfg.workerSecret,
+        service: "cad-worker",
+        code: (err as { code?: string }).code ?? err.name,
+        message: err.message,
+      })
+      .catch(() => undefined);
+  }
+
   async runForever(): Promise<void> {
     while (!this.stopping) {
-      const worked = await this.tick().catch((e: unknown) => {
-        console.error(`[${this.cfg.workerId}] poll failed:`, e);
+      await this.heartbeat();
+      const worked = await this.tick().catch(async (e: unknown) => {
+        this.logger.error("poll failed", { workerId: this.cfg.workerId, err: e });
+        await this.reportPollError(e);
         return false;
       });
       if (!worked) await new Promise((r) => setTimeout(r, this.cfg.pollMs));
@@ -162,7 +201,8 @@ export class CadWorker {
   private async process(claim: Claim): Promise<void> {
     const { jobId, projectId } = claim;
     const workDir = resolve(this.cfg.workRoot, projectId, jobId);
-    const log = (m: string) => console.log(`[${this.cfg.workerId}] job ${jobId}: ${m}`);
+    const jobLog = this.logger.child({ workerId: this.cfg.workerId, jobId, projectId });
+    const log = (m: string) => jobLog.info(m);
     try {
       const spec = this.parse(claim.spec, "specification");
       await rm(workDir, { recursive: true, force: true });
@@ -289,6 +329,14 @@ export class CadWorker {
                   volumeMm3: x.volume_mm3,
                 })),
                 pairsChecked: assembly.pairsChecked,
+                joints: assembly.joints.map((j) => ({
+                  id: j.id,
+                  type: j.type,
+                  a: j.a,
+                  b: j.b,
+                  dof: j.dof,
+                  expectedDof: j.expectedDof,
+                })),
               },
             }
           : {}),
@@ -327,7 +375,7 @@ export class CadWorker {
           retryable,
           cancelled,
         })
-        .catch((err: unknown) => console.error("could not report failure:", err));
+        .catch((err: unknown) => this.logger.error("could not report failure", { jobId, err }));
     } finally {
       // Files live in object storage now; the work dir is scratch space (disk limits, §17).
       await rm(workDir, { recursive: true, force: true }).catch(() => undefined);

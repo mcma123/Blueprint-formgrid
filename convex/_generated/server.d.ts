@@ -33,6 +33,7 @@ type Env = {
   readonly AGENT_SECRET: string | undefined;
   readonly AGENT_URL: string | undefined;
   readonly LOCAL_STORAGE_URL: string | undefined;
+  readonly OPS_USERNAMES: string | undefined;
   readonly S3_ACCESS_KEY_ID: string | undefined;
   readonly S3_BUCKET: string | undefined;
   readonly S3_ENDPOINT: string | undefined;

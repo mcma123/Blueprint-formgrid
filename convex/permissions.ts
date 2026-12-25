@@ -5,11 +5,17 @@ import { env, type QueryCtx } from "./_generated/server";
 
 /**
  * Project-level authorisation (§21, task 1.3.10). Every public query and mutation that
- * touches project data calls one of these. Phase 1 rule: only the owner can read or write
- * a project. Sharing and organisation roles arrive in Phase 5.
+ * touches project data calls one of these, naming the access it needs (Phase 5):
+ *   view   – read the project, its revisions, files and reviews
+ *   review – also record a review on a revision
+ *   edit   – also chat with the agent, submit and modify designs, restore revisions
+ *   manage – also share, invite, archive, delete and read the audit log
+ * A user's role comes from owning the project, from its organisation (org owner/admin →
+ * owner, member → editor) or from an accepted invite / share link (editor, reviewer, viewer);
+ * the highest applies.
  *
- * A project the caller may not see is reported as NOT_FOUND, never as FORBIDDEN, so ids
- * of other users' projects reveal nothing.
+ * A project the caller has no role on is reported as NOT_FOUND, never as FORBIDDEN, so ids
+ * of other users' projects reveal nothing. A role without the needed access is FORBIDDEN.
  */
 
 export type AppErrorCode =
@@ -20,7 +26,8 @@ export type AppErrorCode =
   | "INVALID_STATE"
   | "NOT_CONFIGURED"
   | "FORBIDDEN"
-  | "NO_CHANGE";
+  | "NO_CHANGE"
+  | "RATE_LIMITED";
 
 export function appError(
   code: AppErrorCode,
@@ -39,14 +46,58 @@ export async function requireUser(ctx: QueryCtx): Promise<Doc<"users">> {
   return user;
 }
 
+export type ProjectRole = "owner" | "editor" | "reviewer" | "viewer";
+export type ProjectAccess = "view" | "review" | "edit" | "manage";
+
+const RANK: Record<ProjectRole, number> = { viewer: 1, reviewer: 2, editor: 3, owner: 4 };
+const GRANTS: Record<ProjectRole, readonly ProjectAccess[]> = {
+  owner: ["view", "review", "edit", "manage"],
+  editor: ["view", "edit"],
+  reviewer: ["view", "review"],
+  viewer: ["view"],
+};
+
+export function roleAllows(role: ProjectRole, need: ProjectAccess): boolean {
+  return GRANTS[role].includes(need);
+}
+
+/** The caller's role on a project, or null when they have none. */
+export async function projectRole(
+  ctx: QueryCtx,
+  project: Doc<"projects">,
+  userId: Id<"users">,
+): Promise<ProjectRole | null> {
+  if (project.ownerId === userId) return "owner";
+  const roles: ProjectRole[] = [];
+  if (project.orgId) {
+    const orgId = project.orgId;
+    const m = await ctx.db
+      .query("orgMembers")
+      .withIndex("by_org_user", (q) => q.eq("orgId", orgId).eq("userId", userId))
+      .unique();
+    if (m) roles.push(m.role === "member" ? "editor" : "owner");
+  }
+  const pm = await ctx.db
+    .query("projectMembers")
+    .withIndex("by_project_user", (q) => q.eq("projectId", project._id).eq("userId", userId))
+    .unique();
+  if (pm) roles.push(pm.role);
+  if (!roles.length) return null;
+  return roles.reduce((a, b) => (RANK[b] > RANK[a] ? b : a));
+}
+
 export async function requireProject(
   ctx: QueryCtx,
   projectId: Id<"projects">,
-): Promise<{ user: Doc<"users">; project: Doc<"projects"> }> {
+  need: ProjectAccess,
+): Promise<{ user: Doc<"users">; project: Doc<"projects">; role: ProjectRole }> {
   const user = await requireUser(ctx);
   const project = await ctx.db.get(projectId);
-  if (!project || project.ownerId !== user._id) throw appError("NOT_FOUND", "project not found");
-  return { user, project };
+  const role = project ? await projectRole(ctx, project, user._id) : null;
+  if (!project || !role) throw appError("NOT_FOUND", "project not found");
+  if (!roleAllows(role, need))
+    throw appError("FORBIDDEN", `your role on this project (${role}) does not allow this`);
+  return { user, project, role };
 }
 
 /** For ids that hang off a project (jobs, revisions, artifacts): load, then check the project. */
@@ -55,13 +106,17 @@ export async function requireProjectChild<
 >(
   ctx: QueryCtx,
   id: Id<T>,
-): Promise<{ user: Doc<"users">; project: Doc<"projects">; doc: Doc<T> }> {
+  need: ProjectAccess,
+): Promise<{ user: Doc<"users">; project: Doc<"projects">; doc: Doc<T>; role: ProjectRole }> {
   const user = await requireUser(ctx);
   const doc = (await ctx.db.get(id)) as Doc<T> | null;
   if (!doc) throw appError("NOT_FOUND", "not found");
   const project = await ctx.db.get((doc as unknown as { projectId: Id<"projects"> }).projectId);
-  if (!project || project.ownerId !== user._id) throw appError("NOT_FOUND", "not found");
-  return { user, project, doc };
+  const role = project ? await projectRole(ctx, project, user._id) : null;
+  if (!project || !role) throw appError("NOT_FOUND", "not found");
+  if (!roleAllows(role, need))
+    throw appError("FORBIDDEN", `your role on this project (${role}) does not allow this`);
+  return { user, project, doc, role };
 }
 
 /** Constant-time comparison for the worker secret. */

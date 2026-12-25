@@ -6,12 +6,17 @@
  * goes in; the IFC, GLB, drawings and a measurement report come out. The report is validated
  * before anyone uses it; pass/fail decisions are made by @formgrid/geometry-validation.
  */
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import {
+  backendFromEnv,
+  ExecutionError,
+  LocalProcessBackend,
+  type ExecutionBackend,
+} from "@formgrid/execution";
 
 export type BimErrorCode =
   | "SPEC_INVALID"
@@ -185,47 +190,49 @@ export function locatePython(env: NodeJS.ProcessEnv = process.env): string {
   return py;
 }
 
-function childEnv(): NodeJS.ProcessEnv {
-  const keep = ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG"];
-  const env: NodeJS.ProcessEnv = {
-    PYTHONHASHSEED: "0",
-    PYTHONDONTWRITEBYTECODE: "1",
-    PYTHONUTF8: "1",
-  };
-  for (const k of keep) if (process.env[k]) env[k] = process.env[k];
-  return env;
+/**
+ * The BIM engine runs through the generic execution adapter (4.5.2): locally by default, or on a
+ * remote compute service when FORMGRID_COMPUTE_URL and FORMGRID_COMPUTE_TOKEN are set.
+ */
+function backendFor(python: string): ExecutionBackend {
+  const local = new LocalProcessBackend({
+    formgrid_bim: {
+      command: python,
+      args: ["-I", "-m", "formgrid_bim"],
+      env: { PYTHONHASHSEED: "0", PYTHONDONTWRITEBYTECODE: "1", PYTHONUTF8: "1" },
+    },
+  });
+  return backendFromEnv(local);
 }
 
-function run(
+async function run(
   python: string,
-  args: string[],
-  cwd: string,
+  args: (string | { file: string })[],
+  jobDir: string,
   timeoutMs: number,
+  io: { inputs?: string[]; outputDir?: string } = {},
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((done, fail) => {
-    const child = spawn(python, ["-I", "-m", "formgrid_bim", ...args], {
-      cwd,
-      env: childEnv(),
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
+  try {
+    return await backendFor(python).run({
+      tool: "formgrid_bim",
+      args,
+      jobDir,
+      inputs: io.inputs ?? [],
+      ...(io.outputDir ? { outputDir: io.outputDir } : {}),
+      timeoutMs,
     });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (d: Buffer) => (stdout = (stdout + d.toString()).slice(-200_000)));
-    child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-20_000)));
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      fail(new BimError("TIMEOUT", `the BIM engine did not finish within ${timeoutMs} ms`));
-    }, timeoutMs);
-    child.on("error", (e) => {
-      clearTimeout(timer);
-      fail(new BimError("ENGINE_UNAVAILABLE", `could not start the BIM engine: ${e.message}`));
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      done({ code, stdout, stderr });
-    });
-  });
+  } catch (e) {
+    if (e instanceof ExecutionError)
+      throw new BimError(
+        e.code === "TIMEOUT"
+          ? "TIMEOUT"
+          : e.code === "PATH_OUTSIDE_JOB"
+            ? "PATH_OUTSIDE_WORKROOT"
+            : "ENGINE_UNAVAILABLE",
+        e.code === "TIMEOUT" ? `the BIM engine did not finish within ${timeoutMs} ms` : e.message,
+      );
+    throw e;
+  }
 }
 
 export async function bimEngineVersion(
@@ -267,9 +274,18 @@ export async function runBimBuild(
   const python = req.python ?? locatePython();
   const r = await run(
     python,
-    ["build", "--spec", specPath, "--out", out, "--revision", String(req.revision)],
+    [
+      "build",
+      "--spec",
+      { file: "spec.json" },
+      "--out",
+      { file: "out" },
+      "--revision",
+      String(req.revision),
+    ],
     dir,
     req.timeoutMs ?? 180_000,
+    { inputs: ["spec.json"], outputDir: "out" },
   );
   const last = r.stdout.trim().split("\n").pop() ?? "";
   let parsed: z.infer<typeof resultSchema>;
@@ -303,4 +319,152 @@ export async function runBimBuild(
       `the measurement report has an unexpected shape: ${report.error.message.slice(0, 400)}`,
     );
   return { files, report: report.data };
+}
+
+const lastJson = (stdout: string): unknown => {
+  try {
+    return JSON.parse(stdout.trim().split("\n").pop() || "null");
+  } catch {
+    return null;
+  }
+};
+
+const ifcImportSchema = z.object({
+  ok: z.literal(true),
+  report: z.object({
+    schema: z.string(),
+    lengthUnit: z.string().nullable().optional(),
+    storeys: z.array(z.object({ name: z.string(), elevation: z.number().nullable() })),
+    spaces: z.array(
+      z.object({
+        name: z.string(),
+        longName: z.string().nullable(),
+        storey: z.string(),
+        areaM2: z.number(),
+      }),
+    ),
+    totalSpaceAreaM2: z.number(),
+    elementCounts: z.record(z.string(), z.number()),
+    schemaIssues: z.array(z.string()),
+    findings: z.array(
+      z.object({
+        check: z.string(),
+        severity: z.enum(["info", "warning", "error"]),
+        message: z.string(),
+      }),
+    ),
+    status: z.enum(["requires_engineering_review", "validation_failed"]),
+  }),
+});
+export type IfcImportReport = z.infer<typeof ifcImportSchema>["report"];
+
+/** Reads an untrusted IFC file with IfcOpenShell (4.9.1): measured summary + GLB preview. */
+export async function runIfcImport(req: {
+  workRoot: string;
+  jobDir: string;
+  ifcBytes: Uint8Array;
+  timeoutMs?: number;
+  python?: string;
+}): Promise<{ report: IfcImportReport; files: { kind: string; path: string }[] }> {
+  const root = resolve(req.workRoot);
+  const dir = resolve(req.jobDir);
+  if (!(dir + sep).startsWith(root + sep) || dir === root)
+    throw new BimError("PATH_OUTSIDE_WORKROOT", "the job directory must be inside the work root");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "source.ifc"), req.ifcBytes);
+  const r = await run(
+    req.python ?? locatePython(),
+    ["import-ifc", "--file", { file: "source.ifc" }, "--out", { file: "imported" }],
+    dir,
+    req.timeoutMs ?? 180_000,
+    { inputs: ["source.ifc"], outputDir: "imported" },
+  );
+  const raw = lastJson(r.stdout) as { ok?: boolean; error?: { message?: string } } | null;
+  if (raw && raw.ok === false)
+    throw new BimError("SPEC_INVALID", raw.error?.message ?? "the IFC file was refused");
+  const parsed = ifcImportSchema.safeParse(raw);
+  if (!parsed.success)
+    throw new BimError(
+      "BAD_OUTPUT",
+      `the IFC import gave no result (exit ${r.code}): ${(r.stderr || r.stdout).slice(-400)}`,
+    );
+  const out = join(dir, "imported");
+  return {
+    report: parsed.data.report,
+    files: [
+      { kind: "report", path: join(out, "import-report.json") },
+      ...(existsSync(join(out, "preview.glb"))
+        ? [{ kind: "glb", path: join(out, "preview.glb") }]
+        : []),
+    ],
+  };
+}
+
+const layoutSchema = z.object({
+  ok: z.literal(true),
+  feasible: z.boolean(),
+  status: z.string(),
+  optimal: z.boolean().optional(),
+  rooms: z
+    .array(
+      z.object({
+        name: z.string(),
+        x: z.number(),
+        y: z.number(),
+        width: z.number(),
+        depth: z.number(),
+        areaM2: z.number(),
+      }),
+    )
+    .optional(),
+  usedAreaM2: z.number().optional(),
+  footprintAreaM2: z.number().optional(),
+  checks: z.array(z.object({ check: z.string(), ok: z.boolean() }).passthrough()).optional(),
+  message: z.string().optional(),
+});
+export type LayoutResult = z.infer<typeof layoutSchema>;
+
+export interface LayoutRequest {
+  width: number;
+  depth: number;
+  rooms: { name: string; minArea: number; minSide?: number; maxAspect?: number }[];
+  adjacent?: [string, string][];
+  minShared?: number;
+}
+
+/** OR-Tools CP-SAT room layout (4.7.2); every result carries independent shapely checks. */
+export async function runLayoutOptimisation(req: {
+  workRoot: string;
+  jobDir: string;
+  request: LayoutRequest;
+  timeoutMs?: number;
+  python?: string;
+}): Promise<LayoutResult> {
+  const root = resolve(req.workRoot);
+  const dir = resolve(req.jobDir);
+  if (!(dir + sep).startsWith(root + sep) || dir === root)
+    throw new BimError("PATH_OUTSIDE_WORKROOT", "the job directory must be inside the work root");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "layout.json"), JSON.stringify(req.request), "utf8");
+  const r = await run(
+    req.python ?? locatePython(),
+    ["optimise-layout", "--request", { file: "layout.json" }],
+    dir,
+    req.timeoutMs ?? 60_000,
+    {
+      inputs: ["layout.json"],
+    },
+  );
+  const raw = lastJson(r.stdout) as { ok?: boolean; error?: { message?: string } } | null;
+  if (raw && raw.ok === false)
+    throw new BimError("SPEC_INVALID", raw.error?.message ?? "the layout request was refused");
+  const parsed = layoutSchema.safeParse(raw);
+  if (!parsed.success)
+    throw new BimError(
+      "BAD_OUTPUT",
+      `the optimiser gave no result (exit ${r.code}): ${(r.stderr || r.stdout).slice(-400)}`,
+    );
+  if (parsed.data.feasible && parsed.data.checks?.some((c) => !c.ok))
+    throw new BimError("ENGINE_ERROR", "the optimiser's layout failed an independent check");
+  return parsed.data;
 }

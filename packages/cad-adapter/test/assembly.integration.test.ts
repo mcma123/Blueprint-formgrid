@@ -74,6 +74,13 @@ run("assemblies on the real engine (Phase 4)", () => {
       fileBase: "design",
       spec,
       exports: ["glb", "step"],
+      drawing: {
+        title: "Post on plate",
+        partNumber: "FG-TEST",
+        revision: 1,
+        date: "2026-12-25",
+        description: "Assembly",
+      },
     });
   };
 
@@ -90,6 +97,10 @@ run("assemblies on the real engine (Phase 4)", () => {
     // Aluminium 2.7 g/cm³: plate 60 cm³ → 162 g.
     expect(r.assembly.parts.find((p) => p.id === "plate")!.massG).toBeCloseTo(162, 6);
     expect(existsSync(r.files.find((f) => f.kind === "step")!.path)).toBe(true);
+    expect(r.files.map((f) => f.kind)).toEqual(
+      expect.arrayContaining(["drawing_svg", "drawing_pdf", "drawing_dxf"]),
+    );
+    expect(r.validation.findings.find((f) => f.check === "drawing")?.severity).toBe("info");
   }, 180_000);
 
   it("finds the overlap when the post is sunk 5 mm into the plate", async () => {
@@ -99,6 +110,23 @@ run("assemblies on the real engine (Phase 4)", () => {
     expect(clash.severity).toBe("error");
     expect(r.assembly.interferences[0]!.volume_mm3).toBeCloseTo(Math.PI * 100 * 5, 3);
   }, 180_000);
+
+  it("joints: a revolute joint leaves the post one rotation, a rigid one none", async () => {
+    const spec = assembly(10);
+    spec.joints = [
+      { id: "pivot", type: "revolute", a: "plate", b: "post", origin: [50, 30, 10], axis: "Z" },
+    ];
+    const r = await build(spec);
+    expect(r.assembly.joints).toMatchObject([
+      { id: "pivot", type: "revolute", dof: 1, expectedDof: 1 },
+    ]);
+    expect(r.validation.findings.find((f) => f.check === "joints")?.severity).toBe("info");
+    spec.joints = [
+      { id: "fix", type: "rigid", a: "plate", b: "post", origin: [50, 30, 10], axis: "Z" },
+    ];
+    const r2 = await build(spec);
+    expect(r2.assembly.joints[0]!.dof).toBe(0);
+  }, 240_000);
 
   it("moves the first (grounded) part too", async () => {
     const spec = assembly(10);
@@ -208,4 +236,121 @@ run("additional export formats on the real engine (Phase 4, 4.9)", () => {
       await rm(workDir, { recursive: true, force: true });
     }
   }, 180_000);
+});
+
+run("chamfer and boolean cut on the real engine (Phase 4, 4.2.5)", () => {
+  it("bevels a box and cuts a tube with exact volumes", async () => {
+    const registry = await CommandRegistry.discover(engine!, join(root, ".test-work", "cache"));
+    const { buildFromSpec } = await import("../src/index.js");
+    for (const [type, parameters, volume] of [
+      ["box", { length: 60, width: 40, height: 20, chamferSize: 5 }, 60 * 40 * 20 - 2 * 25 * 20],
+      ["tube", { outerDiameter: 30, innerDiameter: 20, height: 50 }, Math.PI * (225 - 100) * 50],
+      [
+        "shaft",
+        { diameter1: 20, length1: 30, diameter2: 12, length2: 30 },
+        Math.PI * (100 * 30 + 36 * 30),
+      ],
+      [
+        "taper",
+        { bottomLength: 80, bottomWidth: 60, topLength: 40, topWidth: 20, height: 50 },
+        (50 / 6) * (4800 + 800 + 4 * 2400),
+      ],
+    ] as const) {
+      const workDir = await mkdtemp(join(tmpdir(), "fg-feat-"));
+      try {
+        const r = parseDesignSpecification({
+          schemaVersion: "1.0",
+          projectType: "mechanical",
+          name: type,
+          units: "mm",
+          components: [{ id: "part", type, name: "Part", parameters }],
+        });
+        if (!r.ok) throw new Error(JSON.stringify(r.issues));
+        const out = await buildFromSpec({
+          engine: engine!,
+          registry,
+          workDir,
+          fileBase: "design",
+          spec: r.spec,
+          exports: ["step"],
+        });
+        expect(out.measure.bodies).toHaveLength(1);
+        expect(out.measure.bodies[0]!.volume_mm3).toBeCloseTo(volume, 3);
+        expect(
+          out.validation.findings.filter((f) => f.severity === "error"),
+          type,
+        ).toEqual([]);
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    }
+  }, 240_000);
+});
+
+run("import on the real engine (Phase 4, 4.9.1)", () => {
+  it("round-trips STEP, IGES, STL and OBJ: exported, imported again, same volume", async () => {
+    const registry = await CommandRegistry.discover(engine!, join(root, ".test-work", "cache"));
+    const { buildFromSpec, importFromFile } = await import("../src/index.js");
+    const a = await mkdtemp(join(tmpdir(), "fg-imp-a-"));
+    try {
+      const r = parseDesignSpecification({
+        schemaVersion: "1.0",
+        projectType: "mechanical",
+        name: "Src",
+        units: "mm",
+        components: [
+          {
+            id: "part",
+            type: "tube",
+            name: "Tube",
+            parameters: { outerDiameter: 30, innerDiameter: 20, height: 50 },
+          },
+        ],
+      });
+      if (!r.ok) throw new Error(JSON.stringify(r.issues));
+      const built = await buildFromSpec({
+        engine: engine!,
+        registry,
+        workDir: a,
+        fileBase: "design",
+        spec: r.spec,
+        exports: ["step", "iges", "stl", "obj"],
+      });
+      const exact = Math.PI * 125 * 50;
+      const results: Record<string, unknown> = {};
+      for (const [kind, format, tol] of [
+        ["step", "step", 1e-6],
+        ["iges", "igs", 1e-6],
+        ["stl", "stl", 0.02],
+        ["obj", "obj", 0.02],
+      ] as const) {
+        const b = await mkdtemp(join(tmpdir(), "fg-imp-b-"));
+        try {
+          const src = built.files.find((f) => f.kind === kind)!.path;
+          const imp = await importFromFile({
+            engine: engine!,
+            registry,
+            workDir: b,
+            fileBase: "design",
+            sourcePath: src,
+            format,
+            exports: ["glb"],
+          });
+          results[format] = {
+            bodies: imp.measure.bodies.length,
+            volume: imp.measure.total.volume_mm3,
+            status: imp.validation.status,
+          };
+          expect(imp.measure.bodies.length, format).toBeGreaterThan(0);
+          expect(Math.abs(imp.measure.total.volume_mm3 - exact) / exact, format).toBeLessThan(tol);
+          expect(imp.validation.status, format).toBe("requires_engineering_review");
+        } finally {
+          await rm(b, { recursive: true, force: true });
+        }
+      }
+      console.log("import results", JSON.stringify(results));
+    } finally {
+      await rm(a, { recursive: true, force: true });
+    }
+  }, 400_000);
 });

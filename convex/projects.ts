@@ -2,7 +2,9 @@ import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { internal } from "./_generated/api";
 import { mutation, query } from "./_generated/server";
-import { appError, requireProject, requireUser } from "./permissions";
+import type { Id } from "./_generated/dataModel";
+import { appError, projectRole, requireProject, requireUser } from "./permissions";
+import { audit, usernameOf } from "./lib/governance";
 import { meshQuality, projectCategory } from "./schema";
 import { enqueueBuild, checkSpecification } from "./lib/build";
 import { postUserMessage } from "./lib/chat";
@@ -38,7 +40,12 @@ export const create = mutation({
     });
     await ctx.db.insert("conversations", { projectId, ownerId: user._id });
     if (args.prompt && args.prompt.trim()) {
-      await postUserMessage(ctx, { projectId, content: args.prompt, attachmentIds: [] });
+      await postUserMessage(ctx, {
+        projectId,
+        content: args.prompt,
+        attachmentIds: [],
+        authorId: user._id,
+      });
     }
     return projectId;
   },
@@ -85,18 +92,74 @@ export const list = query({
   },
 });
 
+/**
+ * Projects the caller can open but does not own (5.2.2): accepted invites, share links and
+ * their organisations' projects, most recently updated first.
+ */
+export const listShared = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await requireUser(ctx);
+    const ids = new Map<string, { role: string; via: string }>();
+    for (const m of await ctx.db
+      .query("projectMembers")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .collect())
+      ids.set(m.projectId, { role: m.role, via: m.via === "link" ? "share link" : "invitation" });
+    const orgs = await ctx.db
+      .query("orgMembers")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .collect();
+    const out = [];
+    for (const om of orgs) {
+      const org = await ctx.db.get(om.orgId);
+      const rows = await ctx.db
+        .query("projects")
+        .withIndex("by_org_archived_updated", (q) => q.eq("orgId", om.orgId).eq("archived", false))
+        .order("desc")
+        .take(100);
+      for (const pr of rows)
+        if (pr.ownerId !== user._id && !ids.has(pr._id))
+          ids.set(pr._id, {
+            role: om.role === "member" ? "editor" : "owner",
+            via: `organisation ${org?.name ?? ""}`.trim(),
+          });
+    }
+    for (const [id, info] of ids) {
+      const pr = await ctx.db.get(id as Id<"projects">);
+      if (!pr || pr.archived || pr.ownerId === user._id) continue;
+      const role = await projectRole(ctx, pr, user._id);
+      if (!role) continue;
+      const rev = pr.currentRevisionId ? await ctx.db.get(pr.currentRevisionId) : null;
+      out.push({
+        _id: pr._id,
+        name: pr.name,
+        category: pr.category,
+        status: pr.status,
+        updatedAt: pr.updatedAt,
+        role,
+        via: info.via,
+        owner: await usernameOf(ctx, pr.ownerId),
+        revision: rev ? { number: rev.number, validationStatus: rev.validationStatus } : null,
+      });
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 100);
+  },
+});
+
 export const get = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    const { project } = await requireProject(ctx, projectId);
-    return project;
+    const { project, role, user } = await requireProject(ctx, projectId, "view");
+    const org = project.orgId ? await ctx.db.get(project.orgId) : null;
+    return { ...project, role, isOwner: project.ownerId === user._id, orgName: org?.name ?? null };
   },
 });
 
 export const rename = mutation({
   args: { projectId: v.id("projects"), name: v.string() },
   handler: async (ctx, { projectId, name }) => {
-    await requireProject(ctx, projectId);
+    await requireProject(ctx, projectId, "edit");
     await ctx.db.patch(projectId, { name: cleanName(name), updatedAt: Date.now() });
   },
 });
@@ -104,7 +167,7 @@ export const rename = mutation({
 export const setMeshQuality = mutation({
   args: { projectId: v.id("projects"), meshQuality },
   handler: async (ctx, { projectId, meshQuality: q }) => {
-    await requireProject(ctx, projectId);
+    await requireProject(ctx, projectId, "edit");
     await ctx.db.patch(projectId, { meshQuality: q, updatedAt: Date.now() });
   },
 });
@@ -112,8 +175,15 @@ export const setMeshQuality = mutation({
 export const setArchived = mutation({
   args: { projectId: v.id("projects"), archived: v.boolean() },
   handler: async (ctx, { projectId, archived }) => {
-    await requireProject(ctx, projectId);
+    const { user, project } = await requireProject(ctx, projectId, "manage");
     await ctx.db.patch(projectId, { archived, updatedAt: Date.now() });
+    await audit(ctx, {
+      projectId,
+      ...(project.orgId ? { orgId: project.orgId } : {}),
+      actorId: user._id,
+      action: archived ? "project.archive" : "project.unarchive",
+      detail: project.name,
+    });
   },
 });
 
@@ -124,7 +194,7 @@ export const setArchived = mutation({
 export const duplicate = mutation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    const { user, project } = await requireProject(ctx, projectId);
+    const { user, project } = await requireProject(ctx, projectId, "edit");
     const now = Date.now();
     const copyId = await ctx.db.insert("projects", {
       ownerId: user._id,
@@ -142,7 +212,12 @@ export const duplicate = mutation({
       const check = spec ? checkSpecification(spec.spec) : null;
       const copy = await ctx.db.get(copyId);
       if (check?.ok && copy)
-        await enqueueBuild(ctx, { project: copy, spec: check.spec, source: "manual" });
+        await enqueueBuild(ctx, {
+          project: copy,
+          spec: check.spec,
+          source: "manual",
+          requestedBy: user._id,
+        });
     }
     return copyId;
   },
@@ -152,7 +227,12 @@ export const duplicate = mutation({
 export const remove = mutation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    await requireProject(ctx, projectId);
+    const { user: removedByUser, project: removed } = await requireProject(
+      ctx,
+      projectId,
+      "manage",
+    );
+    const removedBy = removedByUser._id;
     const keys: string[] = [];
     for (const a of await ctx.db
       .query("artifacts")
@@ -218,6 +298,31 @@ export const remove = mutation({
       }
       await ctx.db.delete(c._id);
     }
+    // Phase 5 collaboration rows go with the project; the audit log stays (accountability).
+    for (const t of ["projectMembers", "shareLinks"] as const)
+      for (const row of await ctx.db
+        .query(t)
+        .withIndex("by_project", (q) => q.eq("projectId", projectId))
+        .collect())
+        await ctx.db.delete(row._id);
+    for (const row of await ctx.db
+      .query("reviews")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .collect())
+      await ctx.db.delete(row._id);
+    for (const status of ["pending", "accepted", "declined", "revoked"] as const)
+      for (const row of await ctx.db
+        .query("projectInvites")
+        .withIndex("by_project_status", (q) => q.eq("projectId", projectId).eq("status", status))
+        .collect())
+        await ctx.db.delete(row._id);
+    await audit(ctx, {
+      projectId,
+      ...(removed.orgId ? { orgId: removed.orgId } : {}),
+      actorId: removedBy,
+      action: "project.delete",
+      detail: removed.name,
+    });
     await ctx.db.delete(projectId);
     if (keys.length) await ctx.scheduler.runAfter(0, internal.artifacts.purgeObjects, { keys });
   },

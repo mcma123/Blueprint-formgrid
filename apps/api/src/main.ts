@@ -1,4 +1,7 @@
+import { createLogger } from "@formgrid/shared";
 import { createStorageServer, storageRootFromEnv } from "./storageServer.js";
+
+const logger = createLogger("api");
 
 /**
  * apps/api entry point. Phase 1 serves the development object store only; the typed
@@ -7,7 +10,7 @@ import { createStorageServer, storageRootFromEnv } from "./storageServer.js";
  */
 const secret = process.env.STORAGE_SIGNING_SECRET;
 if (!secret || secret.length < 24) {
-  console.error("STORAGE_SIGNING_SECRET must be set (at least 24 characters).");
+  logger.error("STORAGE_SIGNING_SECRET must be set (at least 24 characters)");
   process.exit(1);
 }
 const port = Number(process.env.API_PORT ?? 3300);
@@ -16,5 +19,5 @@ const origins = (process.env.WEB_ORIGINS ?? "http://localhost:5173")
   .map((s) => s.trim());
 const root = storageRootFromEnv(process.env);
 createStorageServer({ root, secret, allowedOrigins: origins }).listen(port, "127.0.0.1", () => {
-  console.log(`formgrid dev storage on http://127.0.0.1:${port} (root ${root})`);
+  logger.info("dev storage listening", { url: `http://127.0.0.1:${port}`, root });
 });

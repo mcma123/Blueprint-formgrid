@@ -66,6 +66,34 @@ function roundVerticalEdges(
   return (4 - Math.PI) * radius * radius * height;
 }
 
+/** Bevels the four vertical edges (engine chamfer, equal distance). Volume removed: 4 × c²/2 × h. */
+function bevelVerticalEdges(
+  length: number,
+  width: number,
+  height: number,
+  sizeParam: string,
+  size: number,
+  bodyName: string,
+  emit: (c: EngineCommand) => void,
+): number {
+  const z = height / 2;
+  emit({
+    command: "solid.chamfer",
+    params: {
+      body: bodyName,
+      edges: [
+        [0, 0, z],
+        [length, 0, z],
+        [length, width, z],
+        [0, width, z],
+      ],
+      distance: sizeParam,
+      tangent_chain: false,
+    },
+  });
+  return 2 * size * size * height;
+}
+
 function paramName(componentId: string, key: string): string {
   return `${componentId.replace(/[^A-Za-z0-9_]/g, "_")}_${key}`;
 }
@@ -99,17 +127,27 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
         command: "solid.box",
         params: { length: L, width: W, height: H, corner: [0, 0, 0], body_name: bodyName },
       });
-      const boxCut = recipe.cornerRadius
-        ? roundVerticalEdges(
+      const boxCut = recipe.chamferSize
+        ? bevelVerticalEdges(
             recipe.length,
             recipe.width,
             recipe.height,
-            P("cornerRadius", recipe.cornerRadius),
-            recipe.cornerRadius,
+            P("chamferSize", recipe.chamferSize),
+            recipe.chamferSize,
             bodyName,
             emit,
           )
-        : 0;
+        : recipe.cornerRadius
+          ? roundVerticalEdges(
+              recipe.length,
+              recipe.width,
+              recipe.height,
+              P("cornerRadius", recipe.cornerRadius),
+              recipe.cornerRadius,
+              bodyName,
+              emit,
+            )
+          : 0;
       return {
         commands,
         commandGroups,
@@ -157,6 +195,16 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
         params: { length: L, width: W, height: T, corner: [0, 0, 0], body_name: bodyName },
       });
       let volume = recipe.length * recipe.width * recipe.thickness;
+      if (recipe.chamferSize)
+        volume -= bevelVerticalEdges(
+          recipe.length,
+          recipe.width,
+          recipe.thickness,
+          P("chamferSize", recipe.chamferSize),
+          recipe.chamferSize,
+          bodyName,
+          emit,
+        );
       if (recipe.cornerRadius)
         volume -= roundVerticalEdges(
           recipe.length,
@@ -179,6 +227,126 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
           bboxMin: [0, 0, 0],
           bboxMax: [recipe.length, recipe.width, recipe.thickness],
           volumeMm3: volume,
+          bodyCount: 1,
+          holes,
+        },
+      };
+    }
+
+    case "taper": {
+      // Loft (Phase 4): bottom and top rectangles on XY planes, joined by a ruled loft.
+      // Exact volume of the prismatoid: h/6 × (A1 + A2 + 4·Am).
+      const base = bodyName.replace(/[^A-Za-z0-9 _-]/g, "");
+      const r = recipe;
+      emit({ command: "sketch.create", params: { plane: "XY", name: `${base} bottom` } });
+      emit({
+        command: "sketch.rectangle.center",
+        params: { center: [0, 0], corner: [r.bottomLength / 2, r.bottomWidth / 2] },
+      });
+      emit({ command: "sketch.finish", params: {} });
+      emit({
+        command: "sketch.create",
+        params: { plane: "XY", offset: r.height, name: `${base} top` },
+      });
+      emit({
+        command: "sketch.rectangle.center",
+        params: { center: [0, 0], corner: [r.topLength / 2, r.topWidth / 2] },
+      });
+      emit({ command: "sketch.finish", params: {} });
+      emit({
+        command: "solid.loft",
+        params: {
+          sections: [{ sketch: `${base} bottom` }, { sketch: `${base} top` }],
+          body_name: bodyName,
+        },
+      });
+      const A1 = r.bottomLength * r.bottomWidth;
+      const A2 = r.topLength * r.topWidth;
+      const Am = ((r.bottomLength + r.topLength) / 2) * ((r.bottomWidth + r.topWidth) / 2);
+      const hl = Math.max(r.bottomLength, r.topLength) / 2;
+      const hw = Math.max(r.bottomWidth, r.topWidth) / 2;
+      return {
+        commands,
+        commandGroups,
+        parameters,
+        bodyName,
+        expected: {
+          bboxMin: [-hl, -hw, 0],
+          bboxMax: [hl, hw, r.height],
+          volumeMm3: (r.height / 6) * (A1 + A2 + 4 * Am),
+          bodyCount: 1,
+          holes,
+        },
+      };
+    }
+
+    case "shaft": {
+      // Revolve (Phase 4): a closed half-profile on the XZ plane turned 360° about Z. The
+      // sketch's vertical axis maps to world −Z, so heights are drawn negative (verified).
+      const pts: [number, number][] = [[0, 0]];
+      let z = 0;
+      for (const st of recipe.steps) {
+        pts.push([st.diameter / 2, -z]);
+        z += st.length;
+        pts.push([st.diameter / 2, -z]);
+      }
+      pts.push([0, -z]);
+      const sketch = `${bodyName} profile`.replace(/[^A-Za-z0-9 _-]/g, "");
+      emit({ command: "sketch.create", params: { plane: "XZ", name: sketch } });
+      emit({ command: "sketch.line", params: { points: pts, closed: true } });
+      emit({ command: "sketch.finish", params: {} });
+      emit({
+        command: "solid.revolve",
+        params: { sketch, axis: { type: "world", axis: "Z" }, angle: 360, body_name: bodyName },
+      });
+      const rMax = Math.max(...recipe.steps.map((s) => s.diameter / 2));
+      return {
+        commands,
+        commandGroups,
+        parameters,
+        bodyName,
+        expected: {
+          bboxMin: [-rMax, -rMax, 0],
+          bboxMax: [rMax, rMax, z],
+          volumeMm3: recipe.steps.reduce(
+            (a, s) => a + Math.PI * (s.diameter / 2) ** 2 * s.length,
+            0,
+          ),
+          bodyCount: 1,
+          holes,
+        },
+      };
+    }
+
+    case "tube": {
+      // Boolean (Phase 4): an outer cylinder minus a coaxial bore cylinder (engine solid.combine cut).
+      const OD = P("outerDiameter", recipe.outerDiameter);
+      const ID = P("innerDiameter", recipe.innerDiameter);
+      const H = P("height", recipe.height);
+      const bore = `${bodyName} bore`;
+      emit({
+        command: "solid.cylinder",
+        params: { diameter: OD, height: H, axis: "Z", base: [0, 0, 0], body_name: bodyName },
+      });
+      emit({
+        command: "solid.cylinder",
+        params: { diameter: ID, height: H, axis: "Z", base: [0, 0, 0], body_name: bore },
+      });
+      emit({
+        command: "solid.combine",
+        params: { target: bodyName, tools: bore, operation: "cut" },
+      });
+      const R = recipe.outerDiameter / 2;
+      const r = recipe.innerDiameter / 2;
+      return {
+        commands,
+        commandGroups,
+        parameters,
+        bodyName,
+        expected: {
+          bboxMin: [-R, -R, 0],
+          bboxMax: [R, R, recipe.height],
+          volumeMm3: Math.PI * (R * R - r * r) * recipe.height,
           bodyCount: 1,
           holes,
         },

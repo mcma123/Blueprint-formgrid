@@ -20,6 +20,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { Wordmark } from "../components/brand/Wordmark";
 import { Button } from "../components/ui/Button";
 import { Dialog } from "../components/ui/Dialog";
+import { InvitesBanner, OrgsAndUsage, SharedProjects } from "./collab/DashboardCollab";
 import { Input, Label, Select } from "../components/ui/Field";
 import { Tabs } from "../components/ui/Tabs";
 import {
@@ -380,6 +381,9 @@ export function Dashboard() {
           </Button>
         </div>
 
+        <InvitesBanner />
+        <SharedProjects />
+
         {templates.length > 0 && (
           <section aria-labelledby="tpl" className="mt-10">
             <h2 id="tpl" className="label-tech text-[10.5px] text-steel">
@@ -587,6 +591,7 @@ export function Dashboard() {
             </Button>
           </div>
         )}
+        <OrgsAndUsage />
       </main>
       <NewProjectDialog open={newOpen} onClose={() => setNewOpen(false)} />
       <RenameDialog project={renaming} onClose={() => setRenaming(null)} />

@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { createLogger, type Logger } from "@formgrid/shared";
 import {
   agentTurnRequestSchema,
   explainRequestSchema,
@@ -18,6 +19,8 @@ export interface AgentServerOptions {
   architect?: BuildingDraftGenerator | null;
   model?: string;
   notConfiguredReason: string;
+  /** Structured request log (5.5.1); silent by default in tests. */
+  logger?: Logger;
 }
 
 function timingSafeEqual(a: string, b: string): boolean {
@@ -29,10 +32,22 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 /** POST /v1/turn and /v1/explain (bearer secret, called only by the Convex backend), GET /health. */
 export function createAgentServer(opts: AgentServerOptions): Server {
+  const log = opts.logger ?? createLogger("agent", {}, { write: () => undefined });
   return createServer(async (req, res) => {
+    const t0 = Date.now();
     const reply = (status: number, body: object) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
+      const b = body as { kind?: string; code?: string };
+      if (req.url !== "/health")
+        (status >= 500 || b.kind === "error" ? log.warn : log.info)("request", {
+          method: req.method,
+          path: req.url,
+          status,
+          ms: Date.now() - t0,
+          ...(b.kind ? { kind: b.kind } : {}),
+          ...(b.code ? { code: b.code } : {}),
+        });
     };
     if (req.method === "GET" && req.url === "/health") {
       reply(200, { ok: true, modelConfigured: opts.generate !== null });
