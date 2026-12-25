@@ -97,8 +97,46 @@ export const artifactKind = v.union(
   v.literal("drawing_svg_blueprint"),
   v.literal("drawing_pdf"),
   v.literal("drawing_dxf"),
+  // Phase 3 (IfcOpenShell): IFC is the authoritative building model; the rest derive from it.
+  v.literal("ifc"),
+  v.literal("plan_svg"),
+  v.literal("elevations_svg"),
+  v.literal("section_svg"),
   v.literal("attachment"),
 );
+
+export const designEngine = v.union(v.literal("solidcraft"), v.literal("ifcopenshell"));
+
+/** Building summary measured from the IFC (Phase 3); absent on mechanical revisions. */
+export const buildingSummary = v.object({
+  ifcSchema: v.string(),
+  storeys: v.array(v.object({ name: v.string(), elevationM: v.number() })),
+  spaces: v.array(
+    v.object({
+      specId: v.string(),
+      globalId: v.string(),
+      name: v.string(),
+      type: v.string(),
+      storey: v.string(),
+      netAreaM2: v.number(),
+      expectedNetAreaM2: v.number(),
+      outline: v.array(v.array(v.number())),
+    }),
+  ),
+  netFloorAreaM2: v.number(),
+  counts: v.record(v.string(), v.number()),
+  elements: v.array(
+    v.object({
+      name: v.string(),
+      ifcClass: v.string(),
+      globalId: v.string(),
+      storey: v.string(),
+      specId: v.optional(v.string()),
+      material: v.optional(v.string()),
+      volumeM3: v.number(),
+    }),
+  ),
+});
 
 /** Parameter-level summary of a change, as the backend computed it (design-schema diff). */
 export const changeSummary = v.object({
@@ -146,8 +184,8 @@ export default defineSchema({
 
   designDocuments: defineTable({
     projectId: v.id("projects"),
-    documentType: v.literal("mechanical_part"),
-    engine: v.literal("solidcraft"),
+    documentType: v.union(v.literal("mechanical_part"), v.literal("building")),
+    engine: designEngine,
     currentRevisionId: v.optional(v.id("designRevisions")),
   }).index("by_project", ["projectId"]),
 
@@ -182,6 +220,7 @@ export default defineSchema({
     operations: v.optional(v.array(operationRecord)),
     features: v.optional(v.array(featureRef)),
     inspection: v.optional(bodyInspection),
+    building: v.optional(buildingSummary),
     change: v.optional(changeSummary),
     /** A restore points at the revision whose files and state it reinstates. */
     restoredFromRevisionId: v.optional(v.id("designRevisions")),
@@ -226,13 +265,13 @@ export default defineSchema({
   designJobs: defineTable({
     projectId: v.id("projects"),
     ownerId: v.id("users"),
-    type: v.union(v.literal("cad_generate"), v.literal("cad_modify")),
+    type: v.union(v.literal("cad_generate"), v.literal("cad_modify"), v.literal("bim_generate")),
     /** Revision number reserved for this job's result (title block, history). */
     revisionNumber: v.optional(v.number()),
     status: jobStatus,
     stage: v.string(),
     progress: v.number(),
-    engine: v.literal("solidcraft"),
+    engine: designEngine,
     attempt: v.number(),
     maxAttempts: v.number(),
     idempotencyKey: v.string(),

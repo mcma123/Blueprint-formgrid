@@ -36,3 +36,23 @@ Module-function form `ifcopenshell.api.<module>.<function>(file, ...)`:
 - Centre-line walls overlap at the corners (walls 2 and 4 are full length). Wall joins/connections need `IfcRelConnectsPathElements` handling or trimmed lengths.
 - `IfcSpace` has no geometry yet. Phase 3 adds space boundaries/representation so areas come from the model, not from input numbers.
 - IfcOpenShell is LGPL: we use it unmodified as a separate Python worker process, which keeps the obligations simple (see `docs/design-decisions/licences.md`).
+
+## Phase 3 findings (IfcOpenShell 0.9.0.post1, verified 2026-12-25)
+
+- `unit.assign_unit(f)` with no arguments assigns **millimetres** (its docstring calls this a testing
+  convenience). FORMGRID assigns METRE / SQUARE_METRE / CUBIC_METRE explicitly with `unit.add_si_unit`.
+- `geometry.create_2pt_wall(p1, p2, thickness)` puts the **whole thickness to the left** of p1→p2
+  (probe: (0,0)→(5,0) with 0.2 m gives y ∈ [0, 0.2]). The builder shifts the line right by t/2 so
+  walls are centred on room centrelines.
+- `geometry.add_door_representation` defaults include a 25 mm casing and a panel offset that stick
+  out of the opening and the wall face. Setting `LiningDepth` = wall thickness, casing and threshold
+  to 0 and `LiningToPanelOffsetY` = t/2 makes the door fit its opening exactly.
+- API functions are wrapped (`wrap_usecase`): `__module__` is `ifcopenshell.api` and `__name__` is
+  `<module>.<function>`, so the recorded operation names are the full official names.
+- Floating-point sums (4.2 + 3.4 = 7.6000000000000005 m) break shared edges: lengths are snapped to
+  1 nm on conversion, or neighbouring rooms lose the wall between them (regression test).
+- `ifcopenshell.geom.iterator` with `use-world-coords` returns openings already subtracted from walls;
+  opening solids are measured separately with `create_shape`.
+- `ifcopenshell.validate.validate(path, json_logger())` reports no schema errors for the reference
+  buildings; That Open `web-ifc` 0.0.81 (MPL-2.0) opens the same files, finds every wall, space,
+  door, window and void relation, and tessellates them with its own kernel.

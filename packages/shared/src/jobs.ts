@@ -48,6 +48,10 @@ export const NON_RETRYABLE_ERRORS = new Set([
   "VALIDATION_FAILED",
   "UNSUPPORTED_FORMAT",
   "ENGINE_ERROR",
+  // BIM worker (Phase 3): a spec the engine cannot build, or output outside the job folder,
+  // fails the same way on every attempt.
+  "SPEC_INVALID",
+  "PATH_OUTSIDE_WORKROOT",
 ]);
 
 /** Deterministic JSON (sorted keys) so equal requests hash equally. */

@@ -1,0 +1,346 @@
+import { open, readFile, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { ConvexHttpClient } from "convex/browser";
+import type { FunctionReturnType } from "convex/server";
+import {
+  BIM_FILES,
+  BimError,
+  bimEngineVersion,
+  locatePython,
+  runBimBuild,
+  type BimFile,
+  type BimReport,
+} from "@formgrid/bim-adapter";
+import {
+  buildingExpectation,
+  expectedBuildingAreas,
+  parseBuildingSpecification,
+  toMetres,
+  type BuildingSpecification,
+} from "@formgrid/design-schema";
+import { validateBuilding, type ExportCheck } from "@formgrid/geometry-validation";
+import {
+  createSigner,
+  jobOutputKey,
+  NON_RETRYABLE_ERRORS,
+  storageConfigFromEnv,
+  type ObjectSigner,
+  type StorageConfig,
+} from "@formgrid/shared";
+import { api } from "../../../convex/_generated/api.js";
+import type { Id } from "../../../convex/_generated/dataModel.js";
+
+type Claim = NonNullable<FunctionReturnType<typeof api.worker.claimJob>>;
+
+export interface BimWorkerConfig {
+  convexUrl: string;
+  workerSecret: string;
+  workerId: string;
+  /** Each job gets <workRoot>/<projectId>/<jobId>; the engine may touch nothing else. */
+  workRoot: string;
+  storage: StorageConfig;
+  pollMs: number;
+  timeoutMs: number;
+  python?: string;
+}
+
+class CancelledError extends Error {}
+
+type Stage = "modelling" | "validating" | "uploading";
+const STAGE: Record<Stage, { status: "running" | "validating" | "exporting"; text: string }> = {
+  modelling: {
+    status: "running",
+    text: "building the IFC model with IfcOpenShell, then measuring it and deriving plans, elevations, section and GLB",
+  },
+  validating: {
+    status: "validating",
+    text: "checking areas, openings, envelope, schema and files against the specification",
+  },
+  uploading: {
+    status: "exporting",
+    text: "uploading the IFC and derived files to project storage",
+  },
+};
+
+async function headTail(path: string, bytes: number): Promise<[Uint8Array, Uint8Array]> {
+  const fh = await open(path, "r");
+  try {
+    const head = Buffer.alloc(Math.min(512, bytes));
+    const tail = Buffer.alloc(Math.min(256, bytes));
+    await fh.read(head, 0, head.length, 0);
+    await fh.read(tail, 0, tail.length, Math.max(0, bytes - tail.length));
+    return [head, tail];
+  } finally {
+    await fh.close();
+  }
+}
+
+/** Revision parameters (shown and compared in History): the spec's key lengths in mm. */
+function parametersOf(spec: BuildingSpecification) {
+  const mm = (v: number) => +(toMetres(v, spec.units) * 1000).toFixed(6);
+  const out = [
+    {
+      name: "Exterior wall thickness",
+      key: "walls.exteriorThickness",
+      valueMm: mm(spec.building.walls.exteriorThickness),
+      group: "walls",
+    },
+    {
+      name: "Interior wall thickness",
+      key: "walls.interiorThickness",
+      valueMm: mm(spec.building.walls.interiorThickness),
+      group: "walls",
+    },
+  ];
+  for (const st of spec.building.storeys) {
+    out.push({
+      name: `${st.name} height`,
+      key: `storey.${st.id}.height`,
+      valueMm: mm(st.height),
+      group: "storeys",
+    });
+    for (const r of st.rooms) {
+      out.push({
+        name: `${r.name} width`,
+        key: `room.${r.id}.width`,
+        valueMm: mm(r.width),
+        group: "rooms",
+      });
+      out.push({
+        name: `${r.name} depth`,
+        key: `room.${r.id}.depth`,
+        valueMm: mm(r.depth),
+        group: "rooms",
+      });
+    }
+  }
+  return out;
+}
+
+export class BimWorker {
+  private readonly client: ConvexHttpClient;
+  private readonly signer: ObjectSigner;
+  private engineVersion = "";
+  private python = "";
+  private stopping = false;
+
+  constructor(private readonly cfg: BimWorkerConfig) {
+    this.client = new ConvexHttpClient(cfg.convexUrl);
+    this.signer = createSigner(cfg.storage);
+  }
+
+  async init(): Promise<void> {
+    this.python = this.cfg.python ?? locatePython();
+    const v = await bimEngineVersion(this.python);
+    this.engineVersion = `IfcOpenShell ${v.ifcopenshell}`;
+    await this.client.query(api.worker.ping, { secret: this.cfg.workerSecret });
+    console.log(
+      `[${this.cfg.workerId}] engine ${this.engineVersion} (Python ${v.python}); connected to ${this.cfg.convexUrl}`,
+    );
+  }
+
+  stop(): void {
+    this.stopping = true;
+  }
+
+  async runForever(): Promise<void> {
+    while (!this.stopping) {
+      const worked = await this.tick().catch((e: unknown) => {
+        console.error(`[${this.cfg.workerId}] poll failed:`, e);
+        return false;
+      });
+      if (!worked) await new Promise((r) => setTimeout(r, this.cfg.pollMs));
+    }
+  }
+
+  async tick(): Promise<boolean> {
+    const claim = await this.client.mutation(api.worker.claimJob, {
+      secret: this.cfg.workerSecret,
+      workerId: this.cfg.workerId,
+      engines: ["ifcopenshell"],
+    });
+    if (!claim) return false;
+    await this.process(claim);
+    return true;
+  }
+
+  private async progress(jobId: Id<"designJobs">, stage: Stage): Promise<void> {
+    const r = await this.client.mutation(api.worker.reportProgress, {
+      secret: this.cfg.workerSecret,
+      workerId: this.cfg.workerId,
+      jobId,
+      status: STAGE[stage].status,
+      stage,
+      message: STAGE[stage].text,
+    });
+    if (r.cancelRequested) throw new CancelledError("cancelled by the user");
+  }
+
+  private async upload(projectId: string, jobId: string, f: BimFile, name: string) {
+    const mime = BIM_FILES[f.kind].mime;
+    const key = jobOutputKey(projectId, jobId, name);
+    const body = await readFile(f.path);
+    const url = await this.signer.sign({
+      key,
+      method: "PUT",
+      expiresInSeconds: 300,
+      contentType: mime,
+      maxBytes: body.byteLength,
+    });
+    const res = await fetch(url, { method: "PUT", headers: { "content-type": mime }, body });
+    if (!res.ok) throw new Error(`upload of ${name} failed: HTTP ${res.status}`);
+    return {
+      kind: f.kind,
+      storageKey: key,
+      bytes: f.bytes,
+      sha256: f.sha256,
+      mimeType: mime,
+      fileName: name,
+    };
+  }
+
+  private async process(claim: Claim): Promise<void> {
+    const { jobId, projectId } = claim;
+    const jobDir = resolve(this.cfg.workRoot, projectId, jobId);
+    const log = (m: string) => console.log(`[${this.cfg.workerId}] job ${jobId}: ${m}`);
+    try {
+      if (claim.type !== "bim_generate")
+        throw new BimError("SPEC_INVALID", `not a BIM job: ${claim.type}`);
+      const parsed = parseBuildingSpecification(claim.spec);
+      if (!parsed.ok)
+        throw new BimError(
+          "SPEC_INVALID",
+          parsed.issues.map((i) => `${i.path}: ${i.message}`).join("; "),
+        );
+      const spec = parsed.spec;
+      await rm(jobDir, { recursive: true, force: true });
+      await this.progress(jobId, "modelling");
+      const { files, report } = await runBimBuild({
+        spec,
+        workRoot: this.cfg.workRoot,
+        jobDir,
+        revision: claim.revisionNumber,
+        timeoutMs: this.cfg.timeoutMs,
+        python: this.python,
+      });
+
+      await this.progress(jobId, "validating");
+      const exports: ExportCheck[] = [];
+      for (const f of files) {
+        const [head, tail] = await headTail(f.path, f.bytes);
+        exports.push({ kind: f.kind, head, tail, bytes: f.bytes });
+      }
+      const validation = validateBuilding({
+        expected: buildingExpectation(spec),
+        measured: report,
+        exports,
+      });
+      log(`bim_generate: ${validation.status}, ${report.spaces.length} spaces`);
+
+      await this.progress(jobId, "uploading");
+      const uploaded = [];
+      for (const f of files)
+        uploaded.push(await this.upload(projectId, jobId, f, f.path.split(/[\\/]/).pop()!));
+
+      await this.client.mutation(api.worker.completeBimJob, {
+        secret: this.cfg.workerSecret,
+        workerId: this.cfg.workerId,
+        jobId,
+        engineVersion: this.engineVersion,
+        parameters: parametersOf(spec),
+        operations: report.operations.map((o) => ({
+          command: o.op,
+          params: { args: o.args, result: o.result },
+        })),
+        measured: {
+          volumeMm3: report.physicalVolumeM3 * 1e9,
+          bboxMin: report.bboxMinM.map((v) => v * 1000),
+          bboxMax: report.bboxMaxM.map((v) => v * 1000),
+          bodyCount: report.elements.length,
+        },
+        building: summary(spec, report),
+        validation: {
+          status: validation.status,
+          findings: validation.findings.map((f) => ({
+            check: f.check,
+            severity: f.severity,
+            message: f.message,
+            ...(f.expected !== undefined ? { expected: f.expected } : {}),
+            ...(f.actual !== undefined ? { actual: f.actual } : {}),
+          })),
+        },
+        files: uploaded,
+      });
+      log("completed");
+    } catch (e) {
+      const cancelled = e instanceof CancelledError;
+      const code = cancelled ? "CANCELLED" : e instanceof BimError ? e.code : "WORKER_ERROR";
+      const message = e instanceof Error ? e.message : String(e);
+      const retryable = !cancelled && !NON_RETRYABLE_ERRORS.has(code);
+      log(`${cancelled ? "cancelled" : "failed"}: ${code} ${message}`);
+      await this.client
+        .mutation(api.worker.failJob, {
+          secret: this.cfg.workerSecret,
+          workerId: this.cfg.workerId,
+          jobId,
+          code,
+          message: message.slice(0, 2000),
+          retryable,
+          cancelled,
+        })
+        .catch((err: unknown) => console.error("could not report failure:", err));
+    } finally {
+      await rm(jobDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
+
+/** The revision's building summary: measured values next to the spec's expected net areas. */
+export function summary(spec: BuildingSpecification, r: BimReport) {
+  const expected = new Map(expectedBuildingAreas(spec).rooms.map((x) => [x.id, x.netM2]));
+  return {
+    ifcSchema: r.ifcSchema,
+    storeys: r.storeys.map((s) => ({ name: s.name, elevationM: s.elevationM ?? 0 })),
+    spaces: r.spaces
+      .filter((s) => s.specId)
+      .map((s) => ({
+        specId: s.specId!,
+        globalId: s.globalId,
+        name: s.name,
+        type: s.type ?? "other",
+        storey: s.storey,
+        netAreaM2: s.netAreaM2,
+        expectedNetAreaM2: expected.get(s.specId!) ?? 0,
+        outline: s.outline,
+      })),
+    netFloorAreaM2: r.spaces.reduce((a, s) => a + s.netAreaM2, 0),
+    counts: r.counts,
+    elements: r.elements.map((el) => ({
+      name: el.name,
+      ifcClass: el.ifcClass,
+      globalId: el.globalId,
+      storey: el.storey,
+      ...(el.specId ? { specId: el.specId } : {}),
+      ...(r.materials[el.name] ? { material: r.materials[el.name]! } : {}),
+      volumeM3: el.volumeM3,
+    })),
+  };
+}
+
+export function bimConfigFromEnv(env: NodeJS.ProcessEnv): BimWorkerConfig {
+  const need = (k: string) => {
+    const v = env[k];
+    if (!v) throw new Error(`${k} is not set`);
+    return v;
+  };
+  return {
+    convexUrl: need("CONVEX_URL"),
+    workerSecret: need("WORKER_SECRET"),
+    workerId: env.WORKER_ID ?? `bim-${process.pid}`,
+    workRoot: resolve(env.BIM_WORK_ROOT ?? join(process.cwd(), ".data", "bim-work")),
+    storage: storageConfigFromEnv(env),
+    pollMs: Number(env.WORKER_POLL_MS ?? 1500),
+    timeoutMs: Number(env.BIM_TIMEOUT_MS ?? 180_000),
+    ...(env.BIM_PYTHON ? { python: env.BIM_PYTHON } : {}),
+  };
+}

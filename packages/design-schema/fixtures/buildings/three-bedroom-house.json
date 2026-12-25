@@ -1,0 +1,261 @@
+{
+  "schemaVersion": "1.0",
+  "projectType": "architectural",
+  "name": "Three-bedroom house with double garage",
+  "units": "mm",
+  "site": { "name": "Site" },
+  "building": {
+    "name": "House",
+    "walls": { "exteriorThickness": 230, "interiorThickness": 110 },
+    "slab": { "thickness": 200 },
+    "roof": { "kind": "flat", "thickness": 250, "overhang": 300 },
+    "materials": { "exteriorWall": "Clay brick masonry", "interiorWall": "Plasterboard partition" },
+    "storeys": [
+      {
+        "id": "gf",
+        "name": "Ground floor",
+        "elevation": 0,
+        "height": 2700,
+        "rooms": [
+          {
+            "id": "garage",
+            "name": "Double garage",
+            "type": "garage",
+            "x": 0,
+            "y": 0,
+            "width": 6400,
+            "depth": 6000
+          },
+          {
+            "id": "living",
+            "name": "Living room",
+            "type": "living",
+            "x": 6400,
+            "y": 0,
+            "width": 5000,
+            "depth": 6000
+          },
+          {
+            "id": "kitchen",
+            "name": "Kitchen and dining",
+            "type": "kitchen",
+            "x": 11400,
+            "y": 0,
+            "width": 4000,
+            "depth": 6000
+          },
+          {
+            "id": "hall",
+            "name": "Hall",
+            "type": "hall",
+            "x": 0,
+            "y": 6000,
+            "width": 15400,
+            "depth": 1500
+          },
+          {
+            "id": "bed3",
+            "name": "Bedroom 3",
+            "type": "bedroom",
+            "x": 0,
+            "y": 7500,
+            "width": 3600,
+            "depth": 4000
+          },
+          {
+            "id": "bath",
+            "name": "Bathroom",
+            "type": "bathroom",
+            "x": 3600,
+            "y": 7500,
+            "width": 2400,
+            "depth": 4000
+          },
+          {
+            "id": "bed1",
+            "name": "Bedroom 1",
+            "type": "bedroom",
+            "x": 6000,
+            "y": 7500,
+            "width": 4400,
+            "depth": 4000
+          },
+          {
+            "id": "bed2",
+            "name": "Bedroom 2",
+            "type": "bedroom",
+            "x": 10400,
+            "y": 7500,
+            "width": 5000,
+            "depth": 4000
+          }
+        ],
+        "openings": [
+          {
+            "id": "GD",
+            "kind": "door",
+            "room": "garage",
+            "side": "south",
+            "offset": 800,
+            "width": 4800,
+            "height": 2100
+          },
+          {
+            "id": "D1",
+            "kind": "door",
+            "room": "hall",
+            "side": "east",
+            "offset": 250,
+            "width": 1000,
+            "height": 2100
+          },
+          {
+            "id": "D2",
+            "kind": "door",
+            "room": "garage",
+            "side": "north",
+            "offset": 600,
+            "width": 820,
+            "height": 2100
+          },
+          {
+            "id": "D3",
+            "kind": "door",
+            "room": "living",
+            "side": "north",
+            "offset": 2000,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "D4",
+            "kind": "door",
+            "room": "kitchen",
+            "side": "north",
+            "offset": 1500,
+            "width": 900,
+            "height": 2100
+          },
+          {
+            "id": "D5",
+            "kind": "door",
+            "room": "bed3",
+            "side": "south",
+            "offset": 1400,
+            "width": 820,
+            "height": 2100
+          },
+          {
+            "id": "D6",
+            "kind": "door",
+            "room": "bath",
+            "side": "south",
+            "offset": 800,
+            "width": 760,
+            "height": 2100
+          },
+          {
+            "id": "D7",
+            "kind": "door",
+            "room": "bed1",
+            "side": "south",
+            "offset": 700,
+            "width": 820,
+            "height": 2100
+          },
+          {
+            "id": "D8",
+            "kind": "door",
+            "room": "bed2",
+            "side": "south",
+            "offset": 700,
+            "width": 820,
+            "height": 2100
+          },
+          {
+            "id": "W1",
+            "kind": "window",
+            "room": "living",
+            "side": "south",
+            "offset": 1300,
+            "width": 2400,
+            "height": 1500,
+            "sill": 600
+          },
+          {
+            "id": "W2",
+            "kind": "window",
+            "room": "kitchen",
+            "side": "south",
+            "offset": 1100,
+            "width": 1800,
+            "height": 1200,
+            "sill": 1000
+          },
+          {
+            "id": "W3",
+            "kind": "window",
+            "room": "bed3",
+            "side": "west",
+            "offset": 1200,
+            "width": 1500,
+            "height": 1200,
+            "sill": 900
+          },
+          {
+            "id": "W4",
+            "kind": "window",
+            "room": "bath",
+            "side": "north",
+            "offset": 800,
+            "width": 800,
+            "height": 600,
+            "sill": 1500
+          },
+          {
+            "id": "W5",
+            "kind": "window",
+            "room": "bed1",
+            "side": "north",
+            "offset": 1400,
+            "width": 1600,
+            "height": 1200,
+            "sill": 900
+          },
+          {
+            "id": "W6",
+            "kind": "window",
+            "room": "bed2",
+            "side": "north",
+            "offset": 1700,
+            "width": 1600,
+            "height": 1200,
+            "sill": 900
+          },
+          {
+            "id": "W7",
+            "kind": "window",
+            "room": "bed2",
+            "side": "east",
+            "offset": 1200,
+            "width": 1200,
+            "height": 1200,
+            "sill": 900
+          }
+        ],
+        "structure": {
+          "columns": [],
+          "beams": [
+            { "id": "B1", "from": [6400, 3000], "to": [11400, 3000], "width": 200, "depth": 300 }
+          ]
+        }
+      }
+    ]
+  },
+  "requirements": ["Three bedrooms", "Double garage", "Single storey", "Modern flat roof"],
+  "assumptions": [
+    "Rooms dimensioned to wall centrelines",
+    "230 mm masonry exterior walls, 110 mm partitions"
+  ],
+  "unresolvedQuestions": []
+}

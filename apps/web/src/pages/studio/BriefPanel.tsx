@@ -23,8 +23,8 @@ export function BriefPanel({
         <p className="label-tech text-[9.5px] text-[var(--ws-muted)]">Requirements (from you)</p>
         {spec.requirements?.length ? (
           <ul className="mt-1 list-disc space-y-1 pl-4">
-            {spec.requirements.map((r) => (
-              <li key={r.id}>{r.text}</li>
+            {spec.requirements.map((r, i) => (
+              <li key={typeof r === "string" ? i : r.id}>{typeof r === "string" ? r : r.text}</li>
             ))}
           </ul>
         ) : (
@@ -35,8 +35,8 @@ export function BriefPanel({
         <p className="label-tech text-[9.5px] text-warn">Assumptions (by the agent)</p>
         {spec.assumptions?.length ? (
           <ul className="mt-1 list-disc space-y-1 pl-4 text-[var(--ws-muted)]">
-            {spec.assumptions.map((a) => (
-              <li key={a.id}>{a.text}</li>
+            {spec.assumptions.map((a, i) => (
+              <li key={typeof a === "string" ? i : a.id}>{typeof a === "string" ? a : a.text}</li>
             ))}
           </ul>
         ) : (
@@ -47,8 +47,8 @@ export function BriefPanel({
         <div>
           <p className="label-tech text-[9.5px] text-[var(--ws-muted)]">Open questions</p>
           <ul className="mt-1 list-disc pl-4">
-            {spec.unresolvedQuestions.map((q) => (
-              <li key={q.id}>{q.question}</li>
+            {spec.unresolvedQuestions.map((q, i) => (
+              <li key={q.id ?? i}>{q.question}</li>
             ))}
           </ul>
         </div>

@@ -6,6 +6,7 @@ import {
 } from "@formgrid/design-schema";
 import { runDesignTurn, type DraftGenerator } from "./designAgent.js";
 import { runExplain, type ExplanationGenerator } from "./explainAgent.js";
+import { runArchitectTurn, type BuildingDraftGenerator } from "./architectAgent.js";
 
 export interface AgentServerOptions {
   secret: string;
@@ -13,6 +14,8 @@ export interface AgentServerOptions {
   generate: DraftGenerator | null;
   /** Validation agent; null when no model provider is configured. */
   explain?: ExplanationGenerator | null;
+  /** Architectural design agent (Phase 3) for projects in the "architectural" category. */
+  architect?: BuildingDraftGenerator | null;
   model?: string;
   notConfiguredReason: string;
 }
@@ -91,7 +94,8 @@ export function createAgentServer(opts: AgentServerOptions): Server {
       });
       return;
     }
-    if (!opts.generate) {
+    const architectural = parsed.data.category === "architectural";
+    if (architectural ? !opts.architect : !opts.generate) {
       const r: AgentTurnResponse = {
         kind: "error",
         code: "MODEL_NOT_CONFIGURED",
@@ -100,6 +104,11 @@ export function createAgentServer(opts: AgentServerOptions): Server {
       reply(200, r);
       return;
     }
-    reply(200, await runDesignTurn(parsed.data, opts.generate));
+    reply(
+      200,
+      architectural
+        ? await runArchitectTurn(parsed.data, opts.architect!)
+        : await runDesignTurn(parsed.data, opts.generate!),
+    );
   });
 }

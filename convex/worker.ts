@@ -6,6 +6,8 @@ import { appError, requireWorker } from "./permissions";
 import {
   artifactKind,
   bodyInspection,
+  buildingSummary,
+  designEngine,
   featureRef,
   finding,
   operationRecord,
@@ -47,8 +49,14 @@ async function holdLease(
 
 /** Take the oldest queued job; jobs whose lease ran out are re-queued first (bounded attempts). */
 export const claimJob = mutation({
-  args: { secret: v.string(), workerId: v.string() },
-  handler: async (ctx, { secret, workerId }) => {
+  args: {
+    secret: v.string(),
+    workerId: v.string(),
+    /** Engines this worker runs; a CAD worker never takes a BIM job and vice versa. */
+    engines: v.optional(v.array(designEngine)),
+  },
+  handler: async (ctx, { secret, workerId, engines: wanted }) => {
+    const engines = wanted && wanted.length ? wanted : (["solidcraft"] as const);
     requireWorker(secret);
     const now = Date.now();
     for (const status of ["running", "validating", "exporting"] as const) {
@@ -76,6 +84,7 @@ export const claimJob = mutation({
         .query("designJobs")
         .withIndex("by_status_created", (q) => q.eq("status", "queued"))
         .order("asc")
+        .filter((q) => q.or(...engines.map((e) => q.eq(q.field("engine"), e))))
         .first();
       if (!job) return null;
       if (job.attempt >= job.maxAttempts) {
@@ -217,112 +226,12 @@ export const completeJob = mutation({
   handler: async (ctx, a) => {
     requireWorker(a.secret);
     const job = await holdLease(ctx, a.jobId, a.workerId);
-    const project = await ctx.db.get(job.projectId);
-    if (!project) throw appError("NOT_FOUND", "project was deleted");
-    for (const f of a.files) {
-      if (!f.storageKey.startsWith(`projects/${job.projectId}/jobs/${job._id}/`)) {
-        throw appError("FORBIDDEN", "artifact key outside this job's folder");
-      }
-      if (f.kind === "attachment") throw appError("INVALID_INPUT", "a job cannot produce uploads");
-    }
     if (!a.files.some((f) => f.kind === "native"))
       throw appError("INVALID_INPUT", "no native design file");
-
-    const now = Date.now();
-    const doc = await ctx.db
-      .query("designDocuments")
-      .withIndex("by_project", (q) => q.eq("projectId", project._id))
-      .first();
-    const documentId =
-      doc?._id ??
-      (await ctx.db.insert("designDocuments", {
-        projectId: project._id,
-        documentType: "mechanical_part",
-        engine: "solidcraft",
-      }));
-    let number = job.revisionNumber;
-    if (number === undefined) {
-      const last = await ctx.db
-        .query("designRevisions")
-        .withIndex("by_project_number", (q) => q.eq("projectId", project._id))
-        .order("desc")
-        .first();
-      number = (last?.number ?? 0) + 1;
-    }
-    const operation =
-      job.type === "cad_modify" ? "modify" : job.parentRevisionId ? "rebuild" : "create";
-    const revisionId = await ctx.db.insert("designRevisions", {
-      projectId: project._id,
-      documentId,
-      ...(job.parentRevisionId ? { parentRevisionId: job.parentRevisionId } : {}),
-      number,
-      operation,
-      specificationId: job.specificationId,
-      jobId: job._id,
-      parameters: a.parameters,
-      commands: a.commands,
-      operations: a.operations,
-      features: a.features,
-      ...(a.inspection ? { inspection: a.inspection } : {}),
-      ...(job.change ? { change: job.change } : {}),
-      engineVersion: a.engineVersion,
-      validationStatus: a.validation.status,
-      measured: a.measured,
-      createdBy: job.ownerId,
-      createdAt: now,
-    });
-    for (const f of a.files) {
-      await ctx.db.insert("artifacts", {
-        projectId: project._id,
-        ownerId: project.ownerId,
-        revisionId,
-        kind: f.kind,
-        storageKey: f.storageKey,
-        status: "ready",
-        bytes: f.bytes,
-        sha256: f.sha256,
-        mimeType: f.mimeType,
-        fileName: f.fileName,
-        engineVersion: a.engineVersion,
-        validationStatus: a.validation.status,
-        createdAt: now,
-      });
-    }
-    await ctx.db.insert("validationReports", {
-      projectId: project._id,
-      revisionId,
-      validationType: "design",
-      result: a.validation.status,
-      errorCount: a.validation.findings.filter((f) => f.severity === "error").length,
-      findings: a.validation.findings,
-      executedAt: now,
-    });
-    // Rollback (§12): a revision that failed validation is kept for inspection but never
-    // becomes current; the last good revision stays live.
-    const failed = a.validation.status === "validation_failed";
-    if (!failed) {
-      await ctx.db.patch(documentId, { currentRevisionId: revisionId });
-      await supersedeStaleProposals(ctx, project._id, revisionId);
-    }
-    await ctx.db.patch(job._id, {
-      status: "completed",
-      stage: "completed",
-      progress: 1,
-      revisionId,
-      completedAt: now,
-      log: [
-        ...job.log,
-        {
-          at: now,
-          stage: "completed",
-          message: `revision ${number} saved (${a.validation.status})${failed ? "; not made current" : ""}`,
-        },
-      ],
-    });
-    await ctx.db.patch(project._id, {
-      status: failed ? (project.currentRevisionId ? "ready" : "failed") : "ready",
-      ...(failed ? {} : { currentRevisionId: revisionId }),
-      updatedAt: now,
+    const { project, revisionId, number, operation, failed } = await saveRevision(ctx, job, {
+      ...a,
+      documentType: "mechanical_part",
+      engine: "solidcraft",
     });
     const size = a.measured.bboxMax.map((mx, i) => +(mx - (a.measured.bboxMin[i] ?? 0)).toFixed(3));
     const verb =
@@ -356,6 +265,219 @@ export const completeJob = mutation({
     return { revisionId };
   },
 });
+
+/**
+ * A finished IfcOpenShell build (Phase 3). The IFC is the native, authoritative file; the GLB,
+ * plans, elevations and section were derived from it by the worker, and every number in
+ * `building` was measured from the written IFC.
+ */
+export const completeBimJob = mutation({
+  args: {
+    secret: v.string(),
+    workerId: v.string(),
+    jobId: v.id("designJobs"),
+    engineVersion: v.string(),
+    parameters: v.array(revisionParameter),
+    operations: v.array(operationRecord),
+    measured: v.object({
+      volumeMm3: v.number(),
+      bboxMin: v.array(v.number()),
+      bboxMax: v.array(v.number()),
+      bodyCount: v.number(),
+    }),
+    building: buildingSummary,
+    validation: v.object({ status: validationStatus, findings: v.array(finding) }),
+    files: v.array(
+      v.object({
+        kind: artifactKind,
+        storageKey: v.string(),
+        bytes: v.number(),
+        sha256: v.string(),
+        mimeType: v.string(),
+        fileName: v.string(),
+      }),
+    ),
+  },
+  handler: async (ctx, a) => {
+    requireWorker(a.secret);
+    const job = await holdLease(ctx, a.jobId, a.workerId);
+    if (job.engine !== "ifcopenshell") throw appError("INVALID_STATE", "not a BIM job");
+    if (!a.files.some((f) => f.kind === "ifc")) throw appError("INVALID_INPUT", "no IFC file");
+    const { project, revisionId, number, operation, failed } = await saveRevision(ctx, job, {
+      ...a,
+      // The IFC is regenerated from the spec each time: what ran is also the full recipe.
+      commands: a.operations,
+      documentType: "building",
+      engine: "ifcopenshell",
+    });
+    const b = a.building;
+    const verb = operation === "rebuild" ? "rebuilt" : "built";
+    const facts = `${b.spaces.length} rooms, net floor area ${b.netFloorAreaM2.toFixed(2)} m², ${b.counts.IfcWall ?? 0} walls, ${b.counts.IfcDoor ?? 0} doors, ${b.counts.IfcWindow ?? 0} windows`;
+    const errors = a.validation.findings.filter((f) => f.severity === "error");
+    const warnings = a.validation.findings.filter((f) => f.severity === "warning");
+    await postSystemMessage(
+      ctx,
+      project._id,
+      failed
+        ? `Revision ${number} was ${verb} as IFC, but validation failed: ${errors
+            .map((f) => f.message)
+            .join("; ")
+            .slice(
+              0,
+              600,
+            )}. It was NOT made current${project.currentRevisionId ? "; the previous revision stays live" : ""}.`
+        : a.validation.status === "requires_engineering_review"
+          ? `Revision ${number} ${verb} as IFC (${a.engineVersion}): ${facts}. Some checks need engineering review: ${warnings
+              .map((f) => f.message)
+              .join("; ")
+              .slice(0, 600)}`
+          : `Revision ${number} ${verb} as IFC (${a.engineVersion}): ${facts}. Every deterministic check passed (geometry validated, not engineering-reviewed).`,
+      { jobId: job._id },
+    );
+    if (failed) await maybeScheduleRepair(ctx, job, "VALIDATION_FAILED");
+    return { revisionId };
+  },
+});
+
+/** Inputs a worker reports for a finished build (CAD or BIM). */
+interface SavedRevisionInput {
+  engineVersion: string;
+  parameters: Doc<"designRevisions">["parameters"];
+  commands: Doc<"designRevisions">["commands"];
+  operations: NonNullable<Doc<"designRevisions">["operations"]>;
+  features?: Doc<"designRevisions">["features"];
+  inspection?: Doc<"designRevisions">["inspection"];
+  building?: Doc<"designRevisions">["building"];
+  measured: Doc<"designRevisions">["measured"];
+  validation: {
+    status: Doc<"designRevisions">["validationStatus"];
+    findings: Doc<"validationReports">["findings"];
+  };
+  files: {
+    kind: Doc<"artifacts">["kind"];
+    storageKey: string;
+    bytes: number;
+    sha256: string;
+    mimeType: string;
+    fileName: string;
+  }[];
+  documentType: Doc<"designDocuments">["documentType"];
+  engine: Doc<"designDocuments">["engine"];
+}
+
+/**
+ * Store a finished job as a revision with its artifacts and validation report. Rollback (§12):
+ * a revision that failed validation is kept for inspection but never becomes current.
+ */
+async function saveRevision(ctx: MutationCtx, job: Doc<"designJobs">, a: SavedRevisionInput) {
+  const project = await ctx.db.get(job.projectId);
+  if (!project) throw appError("NOT_FOUND", "project was deleted");
+  for (const f of a.files) {
+    if (!f.storageKey.startsWith(`projects/${job.projectId}/jobs/${job._id}/`)) {
+      throw appError("FORBIDDEN", "artifact key outside this job's folder");
+    }
+    if (f.kind === "attachment") throw appError("INVALID_INPUT", "a job cannot produce uploads");
+  }
+
+  const now = Date.now();
+  const doc = await ctx.db
+    .query("designDocuments")
+    .withIndex("by_project", (q) => q.eq("projectId", project._id))
+    .first();
+  const documentId =
+    doc?._id ??
+    (await ctx.db.insert("designDocuments", {
+      projectId: project._id,
+      documentType: a.documentType,
+      engine: a.engine,
+    }));
+  let number = job.revisionNumber;
+  if (number === undefined) {
+    const last = await ctx.db
+      .query("designRevisions")
+      .withIndex("by_project_number", (q) => q.eq("projectId", project._id))
+      .order("desc")
+      .first();
+    number = (last?.number ?? 0) + 1;
+  }
+  const operation: "create" | "modify" | "rebuild" =
+    job.type === "cad_modify" ? "modify" : job.parentRevisionId ? "rebuild" : "create";
+  const revisionId = await ctx.db.insert("designRevisions", {
+    projectId: project._id,
+    documentId,
+    ...(job.parentRevisionId ? { parentRevisionId: job.parentRevisionId } : {}),
+    number,
+    operation,
+    specificationId: job.specificationId,
+    jobId: job._id,
+    parameters: a.parameters,
+    commands: a.commands,
+    operations: a.operations,
+    ...(a.features ? { features: a.features } : {}),
+    ...(a.inspection ? { inspection: a.inspection } : {}),
+    ...(a.building ? { building: a.building } : {}),
+    ...(job.change ? { change: job.change } : {}),
+    engineVersion: a.engineVersion,
+    validationStatus: a.validation.status,
+    measured: a.measured,
+    createdBy: job.ownerId,
+    createdAt: now,
+  });
+  for (const f of a.files) {
+    await ctx.db.insert("artifacts", {
+      projectId: project._id,
+      ownerId: project.ownerId,
+      revisionId,
+      kind: f.kind,
+      storageKey: f.storageKey,
+      status: "ready",
+      bytes: f.bytes,
+      sha256: f.sha256,
+      mimeType: f.mimeType,
+      fileName: f.fileName,
+      engineVersion: a.engineVersion,
+      validationStatus: a.validation.status,
+      createdAt: now,
+    });
+  }
+  await ctx.db.insert("validationReports", {
+    projectId: project._id,
+    revisionId,
+    validationType: "design",
+    result: a.validation.status,
+    errorCount: a.validation.findings.filter((f) => f.severity === "error").length,
+    findings: a.validation.findings,
+    executedAt: now,
+  });
+  // Rollback (§12): a revision that failed validation is kept for inspection but never
+  // becomes current; the last good revision stays live.
+  const failed = a.validation.status === "validation_failed";
+  if (!failed) {
+    await ctx.db.patch(documentId, { currentRevisionId: revisionId });
+    await supersedeStaleProposals(ctx, project._id, revisionId);
+  }
+  await ctx.db.patch(job._id, {
+    status: "completed",
+    stage: "completed",
+    progress: 1,
+    revisionId,
+    completedAt: now,
+    log: [
+      ...job.log,
+      {
+        at: now,
+        stage: "completed",
+        message: `revision ${number} saved (${a.validation.status})${failed ? "; not made current" : ""}`,
+      },
+    ],
+  });
+  await ctx.db.patch(project._id, {
+    status: failed ? (project.currentRevisionId ? "ready" : "failed") : "ready",
+    ...(failed ? {} : { currentRevisionId: revisionId }),
+    updatedAt: now,
+  });
+  return { project, revisionId, number, operation, failed };
+}
 
 async function failInternal(
   ctx: MutationCtx,

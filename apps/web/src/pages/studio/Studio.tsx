@@ -42,11 +42,14 @@ import { BottomPanel, type BottomTab } from "./BottomPanel";
 import { DrawingView } from "./DrawingView";
 import { HistoryView } from "./HistoryView";
 import { ValidationView } from "./ValidationView";
+import { ArchitectureView } from "./ArchitectureView";
+import { BuildingForm } from "./BuildingForm";
+import { BuildingProperties } from "./BuildingProperties";
 import { useSignedUrl } from "./useDownload";
 import type { RevisionDetail, StoredSpec } from "./types";
 
 type Theme = "dark" | "light" | "blueprint";
-type Mode = "design" | "model" | "blueprint" | "parts" | "validation" | "history";
+type Mode = "design" | "model" | "blueprint" | "architecture" | "parts" | "validation" | "history";
 type LeftTab = "chat" | "parameters" | "brief";
 
 /** Modes per project type (§5.4): only modes that do something for this project are shown. */
@@ -56,6 +59,14 @@ const MODES: Record<string, { id: Mode; label: string }[]> = {
     { id: "model", label: "3D Model" },
     { id: "blueprint", label: "2D Blueprint" },
     { id: "parts", label: "Parts" },
+    { id: "validation", label: "Validation" },
+    { id: "history", label: "History" },
+  ],
+  // Buildings (Phase 3): IFC-derived plans/elevations/section replace the part drawing.
+  architectural: [
+    { id: "design", label: "AI Design" },
+    { id: "architecture", label: "Architecture" },
+    { id: "model", label: "3D Model" },
     { id: "validation", label: "Validation" },
     { id: "history", label: "History" },
   ],
@@ -235,6 +246,8 @@ export function Studio() {
   const { url: modelUrl, error: urlError } = useSignedUrl(glb?._id as Id<"artifacts"> | undefined);
 
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectedRoom, setSelectedRoom] = useState<string | null>(null);
+  const [storey, setStorey] = useState<string>("all");
   const [projection, setProjection] = useState<"perspective" | "orthographic">("perspective");
   const [wireframe, setWireframe] = useState(false);
   const [transparent, setTransparent] = useState(false);
@@ -299,7 +312,13 @@ export function Studio() {
     [jobs],
   );
   const colors = VIEWER_COLORS[theme];
-  const modes = MODES.default!;
+  const architectural = project?.category === "architectural";
+  const modes = MODES[architectural ? "architectural" : "default"]!;
+  // Storey isolation (§14.3): hide every element that is not on the chosen storey.
+  const storeyHidden =
+    storey !== "all" && revision?.building
+      ? revision.building.elements.filter((e) => e.storey !== storey).map((e) => e.name)
+      : [];
 
   if (project === undefined)
     return (
@@ -310,6 +329,14 @@ export function Studio() {
 
   const center = (() => {
     if (mode === "parts") return <PartsView revision={revision} />;
+    if (mode === "architecture")
+      return (
+        <ArchitectureView
+          revision={revisionId ? revision : null}
+          selectedRoom={selectedRoom}
+          onSelectRoom={setSelectedRoom}
+        />
+      );
     if (mode === "validation") return <ValidationView revision={revisionId ? revision : null} />;
     if (mode === "blueprint")
       return (
@@ -343,7 +370,7 @@ export function Studio() {
             view={view}
             selected={selected}
             onSelect={setSelected}
-            hidden={hidden}
+            hidden={storeyHidden.length ? [...hidden, ...storeyHidden] : hidden}
             isolated={isolated}
             onBodies={onBodies}
             section={section}
@@ -476,7 +503,25 @@ export function Studio() {
                 <option value="angle">Angle</option>
               </select>
             </span>
-            {bodies.length > 0 && (
+            {revision?.building && (
+              <span className="flex items-center border border-[var(--ws-border)] bg-[var(--ws-panel)]">
+                <Layers size={13} className="mx-1.5 text-[var(--ws-muted)]" aria-hidden />
+                <select
+                  aria-label="Storey"
+                  value={storey}
+                  onChange={(e) => setStorey(e.target.value)}
+                  className="label-tech bg-transparent py-1 pr-1 text-[9.5px] text-[var(--ws-text)]"
+                >
+                  <option value="all">All storeys</option>
+                  {revision.building.storeys.map((st) => (
+                    <option key={st.name} value={st.name}>
+                      {st.name}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            )}
+            {bodies.length > 0 && !revision?.building && (
               <span className="flex items-center border border-[var(--ws-border)] bg-[var(--ws-panel)]">
                 {bodies.map((b) => {
                   const off = hidden.includes(b);
@@ -692,7 +737,14 @@ export function Studio() {
                   }}
                 />
               )}
-              {leftTab === "parameters" && (
+              {leftTab === "parameters" && architectural && (
+                <BuildingForm
+                  projectId={projectId}
+                  spec={spec?.spec}
+                  currentRevisionNumber={revisions?.find((r) => r._id === currentId)?.number}
+                />
+              )}
+              {leftTab === "parameters" && !architectural && (
                 <ParametersPanel
                   projectId={projectId}
                   spec={spec?.spec}
@@ -746,7 +798,15 @@ export function Studio() {
           className="bg-[var(--ws-panel)]"
         >
           <div className="h-full overflow-y-auto">
-            <PropertiesPanel revision={revisionId ? revision : null} selected={selected} />
+            {revisionId && revision?.building ? (
+              <BuildingProperties
+                revision={revision}
+                selected={selected}
+                selectedRoom={selectedRoom}
+              />
+            ) : (
+              <PropertiesPanel revision={revisionId ? revision : null} selected={selected} />
+            )}
           </div>
         </Panel>
       </Group>

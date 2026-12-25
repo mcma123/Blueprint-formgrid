@@ -1,0 +1,23 @@
+{
+  "name": "@formgrid/bim-worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Background worker that runs IfcOpenShell building jobs through @formgrid/bim-adapter (Python engine in src/formgrid_bim).",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx --env-file-if-exists=../../.env.local runner/main.ts",
+    "start": "tsx runner/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@formgrid/bim-adapter": "workspace:*",
+    "@formgrid/design-schema": "workspace:*",
+    "@formgrid/geometry-validation": "workspace:*",
+    "@formgrid/shared": "workspace:*",
+    "convex": "1.52.0"
+  },
+  "devDependencies": {
+    "tsx": "4.23.16"
+  }
+}

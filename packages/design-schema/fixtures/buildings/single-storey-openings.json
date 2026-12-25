@@ -1,0 +1,93 @@
+{
+  "schemaVersion": "1.0",
+  "projectType": "architectural",
+  "name": "Reference: single-storey building with openings",
+  "units": "mm",
+  "building": {
+    "name": "Two-room studio",
+    "walls": { "exteriorThickness": 200, "interiorThickness": 100 },
+    "slab": { "thickness": 200 },
+    "roof": { "kind": "flat", "thickness": 250, "overhang": 300 },
+    "storeys": [
+      {
+        "id": "gf",
+        "name": "Ground floor",
+        "elevation": 0,
+        "height": 2700,
+        "rooms": [
+          {
+            "id": "studio",
+            "name": "Studio",
+            "type": "living",
+            "x": 0,
+            "y": 0,
+            "width": 6000,
+            "depth": 4000
+          },
+          {
+            "id": "bath",
+            "name": "Shower room",
+            "type": "bathroom",
+            "x": 6000,
+            "y": 0,
+            "width": 2400,
+            "depth": 4000
+          }
+        ],
+        "openings": [
+          {
+            "id": "D1",
+            "kind": "door",
+            "room": "studio",
+            "side": "south",
+            "offset": 600,
+            "width": 1000,
+            "height": 2100
+          },
+          {
+            "id": "D2",
+            "kind": "door",
+            "room": "studio",
+            "side": "east",
+            "offset": 1500,
+            "width": 800,
+            "height": 2100
+          },
+          {
+            "id": "W1",
+            "kind": "window",
+            "room": "studio",
+            "side": "south",
+            "offset": 2600,
+            "width": 2400,
+            "height": 1400,
+            "sill": 700
+          },
+          {
+            "id": "W2",
+            "kind": "window",
+            "room": "studio",
+            "side": "north",
+            "offset": 1500,
+            "width": 1500,
+            "height": 1200,
+            "sill": 900
+          },
+          {
+            "id": "W3",
+            "kind": "window",
+            "room": "bath",
+            "side": "east",
+            "offset": 1600,
+            "width": 800,
+            "height": 600,
+            "sill": 1500
+          }
+        ]
+      }
+    ]
+  },
+  "requirements": ["A studio and a shower room on one storey, with doors and windows"],
+  "assumptions": [],
+  "unresolvedQuestions": []
+}

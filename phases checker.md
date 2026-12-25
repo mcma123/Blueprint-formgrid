@@ -22,8 +22,8 @@
 |---|---|---|---|---|---|
 | 0 | Discovery, research & foundations | In progress | 2026-12-22 | | All 60 tasks done; 2 exit-gate items wait on commit + CI run |
 | 1 | Functional proof of concept (mechanical MVP) | In progress | 2026-12-22 | | Engine pipeline proven live (smoke 15/15). Open: LLM key (AC2/AC3), browser check (AC6), Docker (AC15) |
-| 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Engine + backend verified (13 real-engine tests, 26 backend tests). Open: browser check of the new UI, LLM key (2.1.3, 2.7.11), live smoke run |
-| 3 | Architectural BIM | Not started | | | |
+| 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Exit gate complete (live smoke + browser check 2026-12-25). Open only: 2.1.3, 2.7.11 (need an LLM provider key) |
+| 3 | Architectural BIM | In progress | 2026-12-25 | | IFC pipeline, drawings, validation, studio and agent path verified live. Open: 3.1.4 (Windmill, needs Docker), 3.4.5/3.7.2 (stairs, multi-storey: Phase 4), 3.8.1 and the prompt exit item (LLM key) |
 | 4 | Advanced engineering workflows | Not started | | | |
 | 5 | Collaboration & commercial readiness | Not started | | | |
 | 6 | Deployment & operations hardening | Not started | | | |
@@ -267,11 +267,11 @@
 
 ### 1.12 Browser visualisation (§8.3, §14.1)
 - [x] 1.12.1 Decide between the embedded SolidCraft viewer and Three.js/R3F rendering of exported geometry
-- [ ] 1.12.2 Load the model artifact for the current revision
-- [ ] 1.12.3 Orbit, pan, zoom, fit to model
-- [ ] 1.12.4 Standard views (front/back/left/right/top/bottom/iso)
-- [ ] 1.12.5 Object selection showing properties in the right panel
-  > 1.12.2–1.12.5: implemented (`ModelViewer.tsx`: signed GLB URL, OrbitControls, view cube + 7 presets, ortho/perspective, wireframe, click selection) and building, but not yet observed in a browser. The signed GLB download itself is verified by the smoke test.
+- [x] 1.12.2 Load the model artifact for the current revision
+- [x] 1.12.3 Orbit, pan, zoom, fit to model
+- [x] 1.12.4 Standard views (front/back/left/right/top/bottom/iso)
+- [x] 1.12.5 Object selection showing properties in the right panel
+  > Verified in a real (headless) Chrome with mouse input and screenshots (headless UI check `infrastructure/scripts/ui-snapshots.ts`, 2026-12-25). The check found and fixed a Phase 1 bug: the viewer rotated the GLB a second time (SolidCraft's GLB root already converts Z-up → Y-up), laying parts on their side; ADR-005 corrected.
 - [x] 1.12.6 If embedding: postMessage protocol with origin restriction
   > Not applicable in Phase 1: no embedding. SolidCraft's embed API is same-origin only (Phase 0 finding).
 
@@ -293,8 +293,8 @@
 - [x] AC4 — Agent runs real CAD engine operations
   > Real engine operations run for every job (worker); verified with manual specs. The AI-originated case follows AC3.
 - [x] AC5 — A native editable design file is created
-- [ ] AC6 — The generated model is shown in the web app
-  > Pending a browser check.
+- [x] AC6 — The generated model is shown in the web app
+  > Engine GLB rendered in the studio for the signed-in owner, upright, with engine-measured properties beside it (headless UI check `infrastructure/scripts/ui-snapshots.ts`, 2026-12-25).
 - [x] AC12 — User can export a supported CAD file
 - [x] AC13 — Errors are reported honestly
 - [x] AC14 — Projects and artifacts are isolated between users (authorisation tests pass)
@@ -342,14 +342,14 @@
   > Drawings regenerated per revision; files are per-revision; failed revisions never become current; edits and proposals carry their base revision; the viewport names the revision it shows and warns while a newer one builds.
 
 ### 2.4 Feature timeline & logs
-- [ ] 2.4.1 Parametric feature timeline in the bottom panel
-  > Built (engine feature names and ids, grouped). PENDING: visual browser check.
+- [x] 2.4.1 Parametric feature timeline in the bottom panel
+  > Engine feature names and ids, grouped; seen in the browser (headless UI check `infrastructure/scripts/ui-snapshots.ts`, 2026-12-25).
 - [x] 2.4.2 Operation log
 - [x] 2.4.3 Job error panel
 
 ### 2.5 Geometry measurement & inspection
-- [ ] 2.5.1 Measurement tool in the viewport (distance, angle, bounding box)
-  > Built; distance/angle maths unit-tested in CAD mm; bounding box from the engine. PENDING: browser check of picking.
+- [x] 2.5.1 Measurement tool in the viewport (distance, angle, bounding box)
+  > Two mouse picks on the 120 mm part read 36.8 mm, ΔZ 0 on the top face. The browser check found the readout was in metres labelled mm (GLB root is metre-scaled); picks now go through the GLB's own root matrix, with a regression test.
 - [x] 2.5.2 Engine-side measurement used as the source of truth
   > Mesh picks are labelled; engine values are the reference everywhere.
 - [x] 2.5.3 Part inspection: topology, volume, mass from material density
@@ -366,8 +366,8 @@
   > Section A–A placed by a layout computed from the engine's view boundaries; `drawing.check` must report no overlap.
 - [x] 2.6.6 PDF/SVG/DXF drawing export (each verified before it is advertised)
   > Signatures and checksums verified per file; blueprint-paper SVG too.
-- [ ] 2.6.7 2D Blueprint workspace mode
-  > Built (pan/zoom, paper choice, downloads). PENDING: visual browser check.
+- [x] 2.6.7 2D Blueprint workspace mode
+  > Engine drawing shown with title block, section A–A and hole note (headless UI check `infrastructure/scripts/ui-snapshots.ts`, 2026-12-25).
 
 ### 2.7 Deterministic validation (§13, packages/geometry-validation)
 - [x] 2.7.1 Invalid geometry / invalid topology
@@ -384,8 +384,8 @@
   > "Professionally reviewed" is shown and cannot be set until review records exist (Phase 5).
 - [ ] 2.7.11 Validation agent explains findings and proposes fixes; it is never the only validator (§11.5)
   > Built (`/v1/explain`, advisory text stored beside the unchanged result); tested with a scripted model. PENDING: provider key for a live model.
-- [ ] 2.7.12 Validation workspace mode
-  > Built (state ladder, grouped findings, explain button). PENDING: visual browser check.
+- [x] 2.7.12 Validation workspace mode
+  > State ladder and 18 grouped checks seen in the browser (headless UI check `infrastructure/scripts/ui-snapshots.ts`, 2026-12-25).
 
 ### 2.8 Error recovery
 - [x] 2.8.1 Bounded repair loop with a maximum attempt count (§12 step 14)
@@ -400,18 +400,16 @@
 - [x] 2.9.3 Unverified formats hidden from the UI
 
 ### 2.10 Viewport completion (§14.1)
-- [ ] 2.10.1 Perspective / orthographic toggle
-  > Built (Phase 1). PENDING: browser check.
-- [ ] 2.10.2 Hide, isolate, transparency
-  > Built. PENDING: browser check.
-- [ ] 2.10.3 Wireframe / shaded modes
-  > Built. PENDING: browser check.
-- [ ] 2.10.4 Section planes where supported
-  > Display clipping per CAD axis (maths unit-tested), labelled as such; engine sections are in the drawing. PENDING: browser check.
-- [ ] 2.10.5 Camera and selection kept across revision updates
-  > Camera framed once, kept for new revisions. PENDING: browser check.
-- [ ] 2.10.6 Smooth 2D↔3D view transitions (reduced-motion aware)
-  > Built (animated camera, mode fade; both off for reduced motion). PENDING: browser check.
+- [x] 2.10.1 Perspective / orthographic toggle
+- [x] 2.10.2 Hide, isolate, transparency
+- [x] 2.10.3 Wireframe / shaded modes
+- [x] 2.10.4 Section planes where supported
+  > Display clipping per CAD axis, labelled "display clipping only, not an engine section"; engine sections are in the drawing.
+- [x] 2.10.5 Camera and selection kept across revision updates
+  > Top view and selection unchanged when revision 3 arrived in the open viewer.
+- [x] 2.10.6 Smooth 2D↔3D view transitions (reduced-motion aware)
+  > Camera transition runs for several frames normally and for none with `prefers-reduced-motion: reduce`. The check found the setting was only read at mount; it is now read when each move starts and followed live.
+  > 2.10.1–2.10.6 exercised with real mouse input and screenshots (headless UI check `infrastructure/scripts/ui-snapshots.ts`, 2026-12-25).
 
 ### Phase 2 Exit Gate (§24)
 - [x] AC7 — User requests a dimensional change
@@ -424,8 +422,8 @@
 - [x] Reference test: plate with mounting holes
 - [x] Reference test: simple cylindrical component
 - [x] Design modification tests and revision restoration tests pass
-- [ ] Live end-to-end run of the Phase 2 smoke checks (`pnpm smoke:e2e`, AC7–AC11 through worker + backend + engine together)
-  > Script extended and type-checked. PENDING: the local services were stopped by the system for low memory; to be run once they are started again.
+- [x] Live end-to-end run of the Phase 2 smoke checks (`pnpm smoke:e2e`, AC7–AC11 through worker + backend + engine together)
+  > 2026-12-25: ALL CHECKS PASSED on the live stack (create 19 s; modify = open → set_parameter, 130 × 75 × 35 mm measured; timeline.delete; restore with identical SHAs; isolation; honest MODEL_NOT_CONFIGURED).
 
 ---
 
@@ -433,69 +431,106 @@
 
 **Goal:** Generate a single-storey building as a semantic IFC model with floor plans and browser visualisation (§23 Phase 3).
 
+> Evidence (2026-12-25): 13 Python tests (`apps/bim-worker/tests`), 5 bim-adapter integration tests (real IfcOpenShell + That Open web-ifc), 46 design-schema, 16 geometry-validation, 20 agent, 16 web and 35 backend tests; live `pnpm smoke:bim` (17/17) and the headless browser check `ui-snapshots.ts` (28/28) against the running stack. Decisions: ADR-008; engine findings in `docs/engine-integration/ifcopenshell/README.md`.
+
 ### 3.1 BIM worker (§9, apps/bim-worker)
-- [ ] 3.1.1 Python service using IfcOpenShell (pinned version)
-- [ ] 3.1.2 `packages/bim-adapter` typed client
-- [ ] 3.1.3 Isolated working directories and job timeouts
+- [x] 3.1.1 Python service using IfcOpenShell (pinned version)
+  > `formgrid_bim` on ifcopenshell 0.9.0.post1 + shapely 2.2.0 (uv.lock); CLI `python -I -m formgrid_bim build`.
+- [x] 3.1.2 `packages/bim-adapter` typed client
+  > Spawns the pinned venv with a minimal environment; zod-validated result and report; typed `BimError` codes.
+- [x] 3.1.3 Isolated working directories and job timeouts
+  > Job dir must sit inside the work root (refused otherwise, tested in TS and Python); output must stay in the job dir; hard kill on timeout; dir removed after upload.
 - [ ] 3.1.4 Windmill job types for BIM generation/modification
+  > `bim_generate` exists in the ADR-004 job system (queue, lease, retries, cancel, engine routing) and runs on the local runner `apps/bim-worker/runner`. The Windmill script itself waits for Docker (6.2.3), as for CAD.
 
 ### 3.2 Building specification schema
-- [ ] 3.2.1 Building, storeys, rooms, walls, openings, materials sub-schemas
-- [ ] 3.2.2 Explicit metre/millimetre conversion rules
-- [ ] 3.2.3 Schema validation tests
+- [x] 3.2.1 Building, storeys, rooms, walls, openings, materials sub-schemas
+  > `packages/design-schema/src/building.ts`: rooms, openings, walls, slab, flat roof, materials, columns/beams; overlap, connectivity, opening-fit and same-wall-overlap rules.
+- [x] 3.2.2 Explicit metre/millimetre conversion rules
+  > `toMetres` (TS) and `to_m` (Python) only; IFC units assigned explicitly as metres (the API default is mm: ADR-003 corrected); lengths snapped to 1 nm.
+- [x] 3.2.3 Schema validation tests
 
 ### 3.3 IFC entities & relationships (official APIs only)
-- [ ] 3.3.1 IfcProject, IfcSite, IfcBuilding, IfcBuildingStorey
-- [ ] 3.3.2 IfcSpace
-- [ ] 3.3.3 IfcWall, IfcSlab, IfcRoof
-- [ ] 3.3.4 IfcDoor, IfcWindow with opening relationships
-- [ ] 3.3.5 IfcColumn, IfcBeam (conceptual structure)
-- [ ] 3.3.6 Material associations
-- [ ] 3.3.7 Spatial containment relationships
-- [ ] 3.3.8 Geometric representations
+- [x] 3.3.1 IfcProject, IfcSite, IfcBuilding, IfcBuildingStorey
+- [x] 3.3.2 IfcSpace
+  > Extruded net footprint, `Qto_SpaceBaseQuantities` (NetFloorArea, Height), aggregated into the storey.
+- [x] 3.3.3 IfcWall, IfcSlab, IfcRoof
+- [x] 3.3.4 IfcDoor, IfcWindow with opening relationships
+  > `IfcOpeningElement` voids the host wall (`IfcRelVoidsElement`), filled by the door/window (`IfcRelFillsElement`); door lining set so it fits the opening exactly.
+- [x] 3.3.5 IfcColumn, IfcBeam (conceptual structure)
+  > Column volume tested (0.3 × 0.3 × 2.7 m); beam in the house fixture.
+- [x] 3.3.6 Material associations
+  > One `IfcMaterial` per element; validation warns on any element without one.
+- [x] 3.3.7 Spatial containment relationships
+- [x] 3.3.8 Geometric representations
+  > Every call through `ifcopenshell.api`; recorded as the revision's operation log (509 calls for the house).
 
 ### 3.4 Building generation
-- [ ] 3.4.1 Room layout generation
-- [ ] 3.4.2 Wall generation
-- [ ] 3.4.3 Door and window openings
-- [ ] 3.4.4 Floor slab and roof
+- [x] 3.4.1 Room layout generation
+  > `programmeLayouts`: room programme → public band, hall, private band; deterministic; 3 alternatives.
+- [x] 3.4.2 Wall generation
+  > Exterior on the footprint boundary, interior on shared room edges, centred (create_2pt_wall puts thickness to the left: compensated, verified).
+- [x] 3.4.3 Door and window openings
+- [x] 3.4.4 Floor slab and roof
 - [ ] 3.4.5 Stairs (placeholder until multi-storey in Phase 4)
+  > Not generated: a single storey has no stairs, and multi-storey specs are refused with "Phase 4" until 4.1.
 
 ### 3.5 Calculations & validation
-- [ ] 3.5.1 Floor-area calculation per space and total
-- [ ] 3.5.2 Room schedule
-- [ ] 3.5.3 Overlapping-room check
-- [ ] 3.5.4 Openings-outside-host-wall check
-- [ ] 3.5.5 Model inspection report
+- [x] 3.5.1 Floor-area calculation per space and total
+  > From IfcSpace geometry in the written IFC; equals the independent TS expectation to 1e-15 m² (house: 165.08 m² net).
+- [x] 3.5.2 Room schedule
+- [x] 3.5.3 Overlapping-room check
+  > Spec gate (rectangles) and measured IfcSpace intersections.
+- [x] 3.5.4 Openings-outside-host-wall check
+  > Opening solids measured against the host wall along its run and height; fillings against the opening.
+- [x] 3.5.5 Model inspection report
+  > `report.json` per build; `validateBuilding`: schema, units, required objects, areas, overlaps, openings, envelope, materials, file signatures.
 
 ### 3.6 Export & visualisation
-- [ ] 3.6.1 IFC serialisation and export (verified)
-- [ ] 3.6.2 Geometry extraction for the browser
-- [ ] 3.6.3 That Open Engine (or equivalent) IFC viewer
-- [ ] 3.6.4 Floor-plan mode (2D, derived from IFC)
-- [ ] 3.6.5 Elevations: front, side, rear
-- [ ] 3.6.6 Cross sections
-- [ ] 3.6.7 Storey isolation, room selection, component properties, material view (§14.3)
+- [x] 3.6.1 IFC serialisation and export (verified)
+  > IFC4, `ifcopenshell.validate` clean, downloaded with checksum through a signed URL (smoke:bim).
+- [x] 3.6.2 Geometry extraction for the browser
+  > GLB written from the IFC meshes in the SolidCraft frame convention (one viewer for parts and buildings).
+- [x] 3.6.3 That Open Engine (or equivalent) IFC viewer
+  > Equivalent: the studio viewer shows the IFC-derived GLB; That Open's web-ifc opens and tessellates the same IFC in tests (ADR-008).
+- [x] 3.6.4 Floor-plan mode (2D, derived from IFC)
+  > Horizontal cut at 1.0 m through the IFC solids; room names and IFC areas, door/window tags, overall dimensions, section marker, title block.
+- [x] 3.6.5 Elevations: front, side, rear
+  > South, north, east and west, projections drawn back to front.
+- [x] 3.6.6 Cross sections
+  > Section A–A, vertical cut with levels.
+- [x] 3.6.7 Storey isolation, room selection, component properties, material view (§14.3)
+  > Storey filter in the viewer, room selection in the schedule, element properties (IFC class, GlobalId, storey, material, volume) on click; seen in the browser.
 
 ### 3.7 Architectural Design Studio (§5.5)
-- [ ] 3.7.1 Architecture workspace mode
+- [x] 3.7.1 Architecture workspace mode
+  > Architectural projects get AI Design · Architecture · 3D Model · Validation · History (browser-checked).
 - [ ] 3.7.2 Footprint, storeys, rooms, walls, doors, windows, floors, roofs, stairs, materials editors
-- [ ] 3.7.3 Space definitions and room schedule panel
+  > Building form edits rooms, walls, doors, windows, slab, roof, overhang, materials and storey height, with live validation and expected areas; everything else as JSON. Open: stairs and more than one storey (Phase 4).
+- [x] 3.7.3 Space definitions and room schedule panel
 
 ### 3.8 Architectural design agent (§11.4)
 - [ ] 3.8.1 Interpret building requirements → room programme
-- [ ] 3.8.2 Preliminary spatial relationships
-- [ ] 3.8.3 Floor-plan specification generation
-- [ ] 3.8.4 Coordinate BIM object creation through tools
-- [ ] 3.8.5 Design alternatives
+  > Built (`architectAgent.ts`: the model only extracts a room programme; requirements kept apart from assumptions); tested with scripted drafts. PENDING: provider key for a live model.
+- [x] 3.8.2 Preliminary spatial relationships
+  > Deterministic bands and hall; every room has a door to the hall, a window on an outside wall.
+- [x] 3.8.3 Floor-plan specification generation
+  > All three generated alternatives build in IfcOpenShell and pass validation (adapter test).
+- [x] 3.8.4 Coordinate BIM object creation through tools
+  > Agent spec → backend building gate → `bim_generate` job linked to the message (backend test); invalid specs refused with nothing queued.
+- [x] 3.8.5 Design alternatives
 
 ### Phase 3 Exit Gate
 - [ ] Prompt "Design a three-bedroom modern house with a double garage" produces a real IFC model
-- [ ] IFC is the authoritative source, and drawings and visuals are derived from it
-- [ ] Reference test: single rectangular room
-- [ ] Reference test: single-storey building with openings
-- [ ] Floor areas match expected values within tolerance
-- [ ] IFC export opens in a third-party viewer
+  > Everything after the model call is verified: the same house as a structured spec builds and validates live (smoke:bim, browser), and a scripted programme for that prompt goes through the agent path. PENDING: an LLM provider key.
+- [x] IFC is the authoritative source, and drawings and visuals are derived from it
+- [x] Reference test: single rectangular room
+  > 18.24 m² = (5.0 − 0.2) × (4.0 − 0.2); envelope −0.1…5.1 × −0.1…4.1 × −0.2…2.95 m.
+- [x] Reference test: single-storey building with openings
+- [x] Floor areas match expected values within tolerance
+  > Worst deviation 1.8e-15 m² (tolerance max(0.001 m², 0.1 %)).
+- [x] IFC export opens in a third-party viewer
+  > That Open web-ifc 0.0.81 (the parser and geometry kernel of That Open's viewer) opens it, finds every wall, space, door, window and void relation, and tessellates the geometry. A desktop viewer check is still worth doing by hand.
 
 ---
 
@@ -721,3 +756,5 @@
 | 2026-12-22 | Phase 1 | Ticked 91 items incl. AC1, AC4, AC5, AC12–AC14 + both reference tests. Left open with notes: 1.5.9, 1.6.1, 1.7.1, 1.11.2–4, 1.11.8, 1.12.2–5, 1.14.1, AC2, AC3, AC6, AC15 | Claude |
 | 2026-12-23 | Phase 0 | Ticked exit gate "ADRs committed" (first commit 8ec492e on main). CI green still pending a GitHub remote | Claude |
 | 2026-12-23 | Phase 2 | Ticked 47 items incl. AC7–AC11 and both reference tests. Open: 2.1.3 + 2.7.11 (LLM key), 2.4.1, 2.5.1, 2.6.7, 2.7.12, 2.10.x (browser check), live smoke run | Claude |
+| 2026-12-25 | Phase 1 / 2 | Live smoke run passed; headless browser check (16 checks) passed. Ticked 1.12.2–5, AC6, 2.4.1, 2.5.1, 2.6.7, 2.7.12, 2.10.1–6 and the Phase 2 exit gate. Fixed 4 bugs it found: double GLB rotation, measure readout in metres, reduced motion read once, no route error screen | Claude |
+| 2026-12-25 | Phase 3 | Ticked 41 items incl. 5 of 6 exit-gate items. Open: 3.1.4, 3.4.5, 3.7.2, 3.8.1, prompt-to-IFC exit item | Claude |

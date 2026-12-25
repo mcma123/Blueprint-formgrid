@@ -45,7 +45,7 @@ export function createMastraGenerator(model: string): DraftGenerator {
   };
 }
 
-function renderPrompt(req: AgentTurnRequest, repairIssues?: string[]): string {
+export function renderPrompt(req: AgentTurnRequest, repairIssues?: string[]): string {
   const lines: string[] = [];
   lines.push(`Project: ${JSON.stringify(req.projectName)} (category ${req.category}).`);
   if (req.currentSpec !== undefined) {

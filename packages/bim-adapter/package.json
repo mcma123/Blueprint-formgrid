@@ -2,7 +2,7 @@
   "name": "@formgrid/bim-adapter",
   "version": "0.0.0",
   "private": true,
-  "description": "Typed client for the Python IfcOpenShell BIM worker.",
+  "description": "Typed client for the Python IfcOpenShell BIM worker: isolated runs, validated reports.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -10,5 +10,13 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@formgrid/design-schema": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "web-ifc": "0.0.81",
+    "@formgrid/geometry-validation": "workspace:*"
   }
 }

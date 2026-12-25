@@ -1,8 +1,12 @@
 import { v } from "convex/values";
-import { agentTurnResponseSchema, type AgentTurnRequest } from "@formgrid/design-schema";
+import {
+  agentTurnResponseSchema,
+  parseBuildingSpecification,
+  type AgentTurnRequest,
+} from "@formgrid/design-schema";
 import { internal } from "./_generated/api";
 import { env, internalAction, internalMutation, internalQuery } from "./_generated/server";
-import { checkSpecification, enqueueBuild } from "./lib/build";
+import { checkSpecification, enqueueBuild, enqueueBuildingBuild } from "./lib/build";
 import { createProposal } from "./proposals";
 
 /**
@@ -143,6 +147,59 @@ export const applyTurn = internalMutation({
         await ctx.db.patch(replyId, { status: "complete", content: r.summary });
         return;
       case "specification": {
+        if (project.category === "architectural") {
+          // Buildings (Phase 3): the same backend gate as the building form, then an IFC job.
+          // The IFC is regenerated per revision, so a change is queued as a rebuild (the
+          // previous revision stays restorable); proposal cards cover part edits only for now.
+          const b = parseBuildingSpecification(r.spec);
+          if (!b.ok) {
+            await ctx.db.patch(replyId, {
+              status: "error",
+              content: r.summary,
+              error: {
+                code: "SPEC_INVALID",
+                message:
+                  `The building specification did not pass validation, so nothing was built: ${b.issues
+                    .map((i) => `${i.path}: ${i.message}`)
+                    .join("; ")}`.slice(0, 2000),
+              },
+            });
+            return;
+          }
+          try {
+            const { jobId, specificationId } = await enqueueBuildingBuild(ctx, {
+              project,
+              spec: b.spec,
+              source: "agent",
+              messageId: replyId,
+            });
+            await ctx.db.patch(replyId, {
+              status: "complete",
+              content: r.summary,
+              specificationId,
+              jobId,
+              assumptions: b.spec.assumptions,
+            });
+          } catch (e) {
+            const data = (e as { data?: { code?: string; message?: string } }).data;
+            await ctx.db.patch(replyId, {
+              status: data?.code === "NO_CHANGE" ? "complete" : "error",
+              content:
+                data?.code === "NO_CHANGE"
+                  ? `${r.summary}\n\nThat matches the current revision exactly, so there is nothing to change.`
+                  : r.summary,
+              ...(data?.code === "NO_CHANGE"
+                ? {}
+                : {
+                    error: {
+                      code: data?.code ?? "ENQUEUE_FAILED",
+                      message: data?.message ?? String(e),
+                    },
+                  }),
+            });
+          }
+          return;
+        }
         const check = checkSpecification(r.spec);
         if (!check.ok) {
           const message = `The specification did not pass validation, so nothing was built: ${check.issues.join("; ")}`;

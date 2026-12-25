@@ -13,3 +13,6 @@ apps/web/dist
 convex/_generated
 AGENTS.md
 CLAUDE.md
+
+# Local Convex backend state (git-ignored by its own .gitignore)
+.convex/

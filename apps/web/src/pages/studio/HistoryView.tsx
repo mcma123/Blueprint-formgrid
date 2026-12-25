@@ -26,6 +26,10 @@ export const FILE_LABEL: Record<string, string> = {
   drawing_svg_blueprint: "Drawing SVG (blueprint paper)",
   drawing_pdf: "Drawing PDF",
   drawing_dxf: "Drawing DXF",
+  ifc: "IFC4 building model",
+  plan_svg: "Floor plan (SVG)",
+  elevations_svg: "Elevations (SVG)",
+  section_svg: "Section A–A (SVG)",
 };
 
 const size = (r: { measured: { bboxMin: number[]; bboxMax: number[] } }) =>

@@ -30,12 +30,13 @@ export const CATEGORY_LABEL: Record<string, string> = {
   structural_concept: "Structural concept",
 };
 
-/** Categories the Phase 1 engine pipeline can build parts for. */
+/** Categories an engine pipeline can build: SolidCraft parts (Phase 1) and IFC buildings (Phase 3). */
 export const BUILDABLE_CATEGORIES = [
   "mechanical",
   "electronics_enclosure",
   "product",
   "industrial_machinery",
   "robotics",
+  "architectural",
 ] as const;
 export type BuildableCategory = (typeof BUILDABLE_CATEGORIES)[number];

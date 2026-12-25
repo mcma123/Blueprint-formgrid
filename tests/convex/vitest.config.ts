@@ -21,6 +21,8 @@ export default defineConfig({
   test: {
     environment: "edge-runtime",
     include: ["tests/convex/**/*.test.ts"],
+    // Password hashing (WASM) plus many mutations per test: 5 s is too tight on a loaded dev box.
+    testTimeout: 20_000,
     server: { deps: { inline: ["convex-test", /@convex-dev\//, "password-hash-wasm"] } },
   },
 });

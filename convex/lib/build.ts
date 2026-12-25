@@ -1,4 +1,6 @@
 import {
+  parseBuildingSpecification,
+  type BuildingSpecification,
   diffSpecifications,
   hasBlockingQuestions,
   parseDesignSpecification,
@@ -119,7 +121,66 @@ export async function enqueueBuild(
 }> {
   const { project, spec } = args;
   const plan = await planBuild(ctx, project, spec);
-  const type = plan.kind === "modify" ? "cad_modify" : "cad_generate";
+  return queueJob(ctx, {
+    ...args,
+    plan,
+    type: plan.kind === "modify" ? "cad_modify" : "cad_generate",
+    engine: "solidcraft",
+  });
+}
+
+/**
+ * Buildings (Phase 3): the IFC is regenerated from the validated building specification for
+ * every revision (deterministic), so a change is an explicit rebuild, never an in-place edit.
+ */
+export async function enqueueBuildingBuild(
+  ctx: MutationCtx,
+  args: {
+    project: Doc<"projects">;
+    spec: BuildingSpecification;
+    source: "agent" | "manual";
+    messageId?: Id<"messages">;
+  },
+): ReturnType<typeof queueJob> {
+  const { project, spec } = args;
+  let plan: BuildPlan = { kind: "create" };
+  if (project.currentRevisionId) {
+    const rev = await ctx.db.get(project.currentRevisionId);
+    const parentDoc = rev ? await ctx.db.get(rev.specificationId) : null;
+    const parent = parentDoc ? parseBuildingSpecification(parentDoc.spec) : null;
+    if (parent?.ok && JSON.stringify(parent.spec) === JSON.stringify(spec))
+      throw appError(
+        "NO_CHANGE",
+        "this building specification is identical to the current revision",
+      );
+    plan = {
+      kind: "rebuild",
+      parent: project.currentRevisionId,
+      reason: "the IFC model is regenerated from the edited building specification",
+    };
+  }
+  return queueJob(ctx, { ...args, plan, type: "bim_generate", engine: "ifcopenshell" });
+}
+
+/** Store a validated spec and queue one job for it (idempotent over project, parent, type, spec). */
+async function queueJob(
+  ctx: MutationCtx,
+  args: {
+    project: Doc<"projects">;
+    spec: DesignSpecification | BuildingSpecification;
+    source: "agent" | "manual";
+    messageId?: Id<"messages">;
+    plan: BuildPlan;
+    type: Doc<"designJobs">["type"];
+    engine: Doc<"designJobs">["engine"];
+  },
+): Promise<{
+  jobId: Id<"designJobs">;
+  specificationId: Id<"designSpecifications">;
+  deduplicated: boolean;
+  plan: BuildPlan["kind"];
+}> {
+  const { project, spec, plan, type } = args;
   const key = await idempotencyKey({
     projectId: project._id,
     parent: project.currentRevisionId ?? null,
@@ -163,7 +224,7 @@ export async function enqueueBuild(
     status: "queued",
     stage: "queued",
     progress: 0,
-    engine: "solidcraft",
+    engine: args.engine,
     attempt: 0,
     maxAttempts: MAX_JOB_ATTEMPTS,
     idempotencyKey: key,

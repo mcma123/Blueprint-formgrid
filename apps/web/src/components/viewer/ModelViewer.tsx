@@ -30,9 +30,9 @@ interface OrbitControlsImpl {
 
 /**
  * Three.js / R3F viewer for engine-exported GLB (ADR-005). Geometry is shown exactly as the
- * engine tessellated it; nothing here alters dimensions. SolidCraft is Z-up, so the model is
- * rotated into three.js Y-up at render time only (ADR-006). Measurements are reported back in
- * model (CAD) millimetres.
+ * engine tessellated it; nothing here alters dimensions. SolidCraft is Z-up; its GLB root node
+ * already carries the glTF Z-up → Y-up rotation and the mm → m scale, so the viewer adds no
+ * transform of its own (ADR-006). Measurements are reported back in model (CAD) millimetres.
  */
 
 export type ViewPreset = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso";
@@ -97,13 +97,35 @@ const DIRS: Record<ViewPreset, THREE.Vector3> = {
   iso: new THREE.Vector3(1, 0.8, 1).normalize(),
 };
 
-/** three.js world (Y-up) ↔ CAD (Z-up): the model group is rotated −90° about X. */
-export const toCad = (v: THREE.Vector3): CadPoint => [v.x, -v.z, v.y];
-const fromCad = (p: CadPoint) => new THREE.Vector3(p[0], p[2], -p[1]);
+/**
+ * CAD frame ↔ three.js world. The engine writes GLB vertices in CAD millimetres (Z-up) under a
+ * root node that is scaled to metres and rotated −90° about X into glTF's Y-up. The
+ * mapping is read from the loaded scene (the GLB root's world matrix), never assumed, so picks
+ * are reported in true CAD millimetres whatever scale or axis convention the file carries.
+ */
+export const toCad = (cadToWorld: THREE.Matrix4, world: THREE.Vector3): CadPoint => {
+  const p = world.clone().applyMatrix4(cadToWorld.clone().invert());
+  return [p.x, p.y, p.z];
+};
+export const fromCad = (cadToWorld: THREE.Matrix4, p: CadPoint) =>
+  new THREE.Vector3(...p).applyMatrix4(cadToWorld);
 
-const reducedMotion = () =>
-  typeof window !== "undefined" &&
-  Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" && Boolean(window.matchMedia?.(REDUCED_MOTION).matches);
+/** Follows the OS / browser setting live, not only at mount. */
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(prefersReducedMotion);
+  useEffect(() => {
+    const mq = window.matchMedia?.(REDUCED_MOTION);
+    if (!mq) return;
+    const on = () => setReduced(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return reduced;
+}
 
 function Model({
   url,
@@ -129,7 +151,7 @@ function Model({
   isolated: string | null;
   clipping: THREE.Plane[];
   onSelect?: ((name: string | null) => void) | undefined;
-  onBounds: (b: THREE.Box3) => void;
+  onBounds: (b: THREE.Box3, cadToWorld: THREE.Matrix4) => void;
   onBodies?: ((names: string[]) => void) | undefined;
   measuring: boolean;
   onPick: (p: THREE.Vector3) => void;
@@ -206,7 +228,9 @@ function Model({
   useLayoutEffect(() => {
     if (!group.current) return;
     group.current.updateMatrixWorld(true);
-    onBounds(new THREE.Box3().setFromObject(group.current));
+    // The GLB's own root node (the engine's "design" node) defines the CAD frame.
+    const frame = scene.children.length === 1 ? scene.children[0]! : scene;
+    onBounds(new THREE.Box3().setFromObject(group.current), frame.matrixWorld.clone());
   }, [scene, onBounds]);
 
   const click = (e: ThreeEvent<MouseEvent>) => {
@@ -216,7 +240,7 @@ function Model({
   };
 
   return (
-    <group ref={group} rotation={[-Math.PI / 2, 0, 0]}>
+    <group ref={group}>
       <primitive object={scene} onClick={click} />
     </group>
   );
@@ -245,7 +269,7 @@ function CameraRig({
 }) {
   const { camera, size } = useThree();
   const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
-  const reduced = useMemo(reducedMotion, []);
+  const reduced = useReducedMotion();
   const anim = useRef<{
     from: THREE.Vector3;
     to: THREE.Vector3;
@@ -268,7 +292,8 @@ function CameraRig({
     camera.up.set(0, 1, 0);
     const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera;
     const zoomTo = ortho ? Math.min(size.width, size.height) / (radius * 2.6) : 1;
-    if (animate && !reduced && controls) {
+    // Read the setting when the move starts: it is authoritative even if no change event fired.
+    if (animate && !reduced && !prefersReducedMotion() && controls) {
       anim.current = {
         from: camera.position.clone(),
         to,
@@ -305,6 +330,9 @@ function CameraRig({
 
   useFrame((_, dt) => {
     const a = anim.current;
+    // Development-only probe for the headless UI check (infrastructure/scripts/ui-snapshots.ts).
+    if (import.meta.env.DEV)
+      (window as { __fgCameraAnimating?: boolean }).__fgCameraAnimating = !!a;
     if (a && controls) {
       a.t = Math.min(1, a.t + dt / 0.45);
       const k = 1 - Math.pow(1 - a.t, 3);
@@ -334,12 +362,15 @@ function MeasureMarks({
   points,
   color,
   radius,
+  cadToWorld,
 }: {
   points: CadPoint[];
   color: string;
   radius: number;
+  cadToWorld: THREE.Matrix4 | null;
 }) {
-  const world = points.map(fromCad);
+  if (!cadToWorld) return null;
+  const world = points.map((p) => fromCad(cadToWorld, p));
   return (
     <group>
       {world.map((p, i) => (
@@ -415,12 +446,14 @@ export function ModelViewer({
   ariaLabel = "3D model viewport",
 }: ModelViewerProps) {
   const boundsRef = useRef<THREE.Box3 | null>(null);
-  const [bounds, setBounds] = useBoundsState(boundsRef);
+  const [bounds, setBounds, frame] = useBoundsState(boundsRef);
   const clipping = useMemo(
     () => (section && bounds ? [sectionPlane(section, bounds)] : []),
     [section, bounds],
   );
   const markerRadius = bounds ? bounds.getBoundingSphere(new THREE.Sphere()).radius / 120 : 0.5;
+  /** World units per CAD millimetre, read from the model (the engine exports in metres). */
+  const mm = frame ? frame.getMaxScaleOnAxis() : 1;
 
   return (
     <div
@@ -472,19 +505,24 @@ export function ModelViewer({
               onBounds={setBounds}
               onBodies={onBodies}
               measuring={measureMode !== "off"}
-              onPick={(p) => onMeasurePoint?.(toCad(p))}
+              onPick={(p) => frame && onMeasurePoint?.(toCad(frame, p))}
             />
           </Suspense>
-          <MeasureMarks points={measurePoints} color={colors.selected} radius={markerRadius} />
+          <MeasureMarks
+            points={measurePoints}
+            color={colors.selected}
+            radius={markerRadius}
+            cadToWorld={frame}
+          />
           {showGrid && (
             <Grid
-              position={[0, -0.01, 0]}
+              position={[0, -0.01 * mm, 0]}
               infiniteGrid
-              cellSize={10}
-              sectionSize={100}
+              cellSize={10 * mm}
+              sectionSize={100 * mm}
               cellColor={colors.grid}
               sectionColor={colors.section}
-              fadeDistance={1200}
+              fadeDistance={1200 * mm}
               cellThickness={0.6}
               sectionThickness={1}
             />
@@ -510,17 +548,19 @@ export function ModelViewer({
 
 function useBoundsState(
   ref: React.RefObject<THREE.Box3 | null>,
-): [THREE.Box3 | null, (b: THREE.Box3) => void] {
+): [THREE.Box3 | null, (b: THREE.Box3, cadToWorld: THREE.Matrix4) => void, THREE.Matrix4 | null] {
   const [b, setB] = useState<THREE.Box3 | null>(null);
+  const [frame, setFrame] = useState<THREE.Matrix4 | null>(null);
   const set = useCallback(
-    (next: THREE.Box3) => {
+    (next: THREE.Box3, cadToWorld: THREE.Matrix4) => {
+      setFrame((cur) => (cur && cur.equals(cadToWorld) ? cur : cadToWorld));
       if (ref.current && ref.current.equals(next)) return;
       ref.current = next;
       setB(next.clone());
     },
     [ref],
   );
-  return [b, set];
+  return [b, set, frame];
 }
 
 /** Distance (mm) between two CAD points, or the angle (degrees) at the middle of three. */

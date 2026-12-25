@@ -17,6 +17,12 @@ const AREAS: { title: string; match: (check: string) => boolean }[] = [
       ),
   },
   { title: "Units and parameters", match: (c) => c === "units" },
+  { title: "IFC model", match: (c) => c === "ifcSchema" },
+  {
+    title: "Rooms and floor areas",
+    match: (c) => c.startsWith("area.") || c === "overlappingRooms",
+  },
+  { title: "Openings", match: (c) => c === "openingsInHostWalls" },
   {
     title: "Constraints and design boundary",
     match: (c) =>
@@ -24,7 +30,7 @@ const AREAS: { title: string; match: (check: string) => boolean }[] = [
   },
   { title: "Exports", match: (c) => c.startsWith("export.") },
   { title: "Drawing", match: (c) => c.startsWith("drawing") },
-  { title: "Material and mass", match: (c) => c === "material" },
+  { title: "Material and mass", match: (c) => c === "material" || c === "materials" },
 ];
 
 /** Validation mode (§13): deterministic results; the agent may only explain them. */

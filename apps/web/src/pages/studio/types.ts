@@ -14,8 +14,9 @@ export interface StoredSpec {
     name?: string;
     parameters?: Record<string, number | { value: number }>;
   }[];
-  requirements?: { id: string; text: string; kind: string }[];
-  assumptions?: { id: string; text: string }[];
-  unresolvedQuestions?: { id: string; question: string; blocking: boolean }[];
+  /** Mechanical specs use objects; building specs plain strings. */
+  requirements?: ({ id: string; text: string; kind: string } | string)[];
+  assumptions?: ({ id: string; text: string } | string)[];
+  unresolvedQuestions?: { id?: string; question: string; blocking: boolean }[];
   constraints?: { type: string }[];
 }

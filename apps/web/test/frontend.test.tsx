@@ -70,10 +70,12 @@ describe("hero prompt composer", () => {
     }
   });
 
-  it("offers architecture only as a clearly unavailable option", () => {
+  it("offers architecture as a real, selectable project type (Phase 3 IFC pipeline)", () => {
     renderComposer();
-    const opt = screen.getByRole("option", { name: /architecture/i }) as HTMLOptionElement;
-    expect(opt.disabled).toBe(true);
+    const opts = screen.getAllByRole("option", { name: /architecture/i }) as HTMLOptionElement[];
+    expect(opts).toHaveLength(1);
+    expect(opts[0]!.disabled).toBe(false);
+    expect(opts[0]!.value).toBe("architectural");
   });
 });
 

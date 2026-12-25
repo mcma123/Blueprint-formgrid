@@ -5,10 +5,11 @@ import {
   LENGTH_UNITS,
   MECHANICAL_COMPONENT_TYPES,
   PARAMETER_GROUP,
+  parseBuildingSpecification,
 } from "@formgrid/design-schema";
 import { mutation, query } from "./_generated/server";
 import { appError, requireProject } from "./permissions";
-import { checkSpecification, enqueueBuild, revisionSpec } from "./lib/build";
+import { checkSpecification, enqueueBuild, enqueueBuildingBuild, revisionSpec } from "./lib/build";
 
 /** The specification behind the project's current revision (or the latest queued one). */
 export const current = query({
@@ -134,5 +135,31 @@ export const modifyParameters = mutation({
     const check = checkSpecification(next);
     if (!check.ok) throw appError("INVALID_INPUT", check.issues.join("; "));
     return enqueueBuild(ctx, { project, spec: check.spec, source: "manual" });
+  },
+});
+
+/**
+ * Building form (Phase 3, no AI): a complete building specification for an architectural
+ * project. The backend validates it (schema, overlaps, connectivity, openings on walls) before
+ * the IfcOpenShell worker is asked to build anything.
+ */
+export const submitBuilding = mutation({
+  args: { projectId: v.id("projects"), spec: v.any() },
+  handler: async (ctx, args) => {
+    const { project } = await requireProject(ctx, args.projectId);
+    if (project.category !== "architectural")
+      throw appError("INVALID_INPUT", "building specifications belong to architectural projects");
+    const parsed = parseBuildingSpecification(args.spec);
+    if (!parsed.ok)
+      throw appError(
+        "INVALID_INPUT",
+        parsed.issues
+          .map((i) => `${i.path}: ${i.message}`)
+          .join("; ")
+          .slice(0, 1500),
+      );
+    if (parsed.spec.unresolvedQuestions.some((q) => q.blocking))
+      throw appError("INVALID_INPUT", "the specification still has blocking questions");
+    return enqueueBuildingBuild(ctx, { project, spec: parsed.spec, source: "manual" });
   },
 });

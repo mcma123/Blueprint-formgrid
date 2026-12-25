@@ -177,7 +177,6 @@ export function PromptComposer({ className }: { className?: string }) {
                 {CATEGORY_LABEL[c]}
               </option>
             ))}
-            <option disabled>Architecture (Phase 3)</option>
           </select>
         </label>
         <label

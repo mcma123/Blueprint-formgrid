@@ -67,6 +67,16 @@ services:
     read_only: true
     tmpfs: ["/tmp:size=512m"]
 
+  bim-worker:
+    <<: *node
+    build: { context: ../.., dockerfile: infrastructure/docker/bim-worker.Dockerfile }
+    environment: [BIM_CONCURRENCY=1, BIM_TIMEOUT_MS=180000]
+    volumes: [bim-work:/work]
+    # IfcOpenShell builds are CPU-bound and short: one loop, 1 vCPU, 2 GB (§22). Dials out only.
+    deploy: { resources: { limits: { cpus: "1.0", memory: 2g } } }
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+
   web:
     build:
       context: ../..
@@ -81,3 +91,4 @@ volumes:
   convex-data:
   seaweed-data:
   cad-work:
+  bim-work:

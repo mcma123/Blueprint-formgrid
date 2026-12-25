@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "1.0",
+  "projectType": "architectural",
+  "name": "Reference: single rectangular room",
+  "units": "mm",
+  "building": {
+    "name": "Single room",
+    "walls": { "exteriorThickness": 200, "interiorThickness": 100 },
+    "slab": { "thickness": 200 },
+    "roof": { "kind": "flat", "thickness": 250 },
+    "storeys": [
+      {
+        "id": "gf",
+        "name": "Ground floor",
+        "elevation": 0,
+        "height": 2700,
+        "rooms": [
+          {
+            "id": "room",
+            "name": "Room",
+            "type": "living",
+            "x": 0,
+            "y": 0,
+            "width": 5000,
+            "depth": 4000
+          }
+        ],
+        "openings": []
+      }
+    ]
+  },
+  "requirements": ["One rectangular room, 5.0 × 4.0 m to wall centrelines, 2.7 m storey height"],
+  "assumptions": [],
+  "unresolvedQuestions": []
+}

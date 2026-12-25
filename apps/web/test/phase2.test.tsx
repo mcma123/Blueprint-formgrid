@@ -15,7 +15,7 @@ vi.mock("convex/react", () => ({
 
 import { ParametersPanel } from "../src/pages/studio/ParametersPanel";
 import { ChangeTable } from "../src/pages/studio/labels";
-import { measureResult, sectionPlane } from "../src/components/viewer/ModelViewer";
+import { fromCad, measureResult, sectionPlane, toCad } from "../src/components/viewer/ModelViewer";
 import type { Id } from "../../../convex/_generated/dataModel";
 
 afterEach(() => {
@@ -120,6 +120,26 @@ describe("viewer maths", () => {
     const z = sectionPlane({ axis: "z", at: 0.4, flip: false }, box);
     expect(keeps(z, [50, 30, 1.9])).toBe(true);
     expect(keeps(z, [50, 30, 2.1])).toBe(false);
+  });
+
+  it("maps picks back to CAD millimetres through the GLB's metre-scaled root", () => {
+    // As exported by SolidCraft 0.69.1: vertices in CAD mm under a root node with scale 0.001
+    // and rotation −90° about X (quaternion [-0.7071, 0, 0, 0.7071]); the viewer adds nothing.
+    const root = new THREE.Object3D();
+    root.quaternion.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+    root.scale.setScalar(0.001);
+    root.updateMatrixWorld(true);
+    const frame = root.matrixWorld.clone();
+    // Two corners of a 120 mm long part: the world distance is 0.12, the CAD distance 120 mm.
+    const a = fromCad(frame, [0, 0, 35]);
+    const b = fromCad(frame, [120, 0, 35]);
+    expect(a.distanceTo(b)).toBeCloseTo(0.12, 9);
+    const back = [toCad(frame, a), toCad(frame, b)];
+    expect(back[1]![0]).toBeCloseTo(120, 6);
+    expect(back[0]![2]).toBeCloseTo(35, 6);
+    // CAD Z (height) is world Y (up): the part stands on the grid, not on its side.
+    expect(a.y).toBeCloseTo(0.035, 9);
+    expect(measureResult(back, "distance")).toMatch(/^120\.000 mm/);
   });
 
   it("measures distances and angles in model millimetres", () => {

@@ -93,6 +93,28 @@ importers:
         specifier: 4.23.16
         version: 4.23.16
 
+  apps/bim-worker:
+    dependencies:
+      '@formgrid/bim-adapter':
+        specifier: workspace:*
+        version: link:../../packages/bim-adapter
+      '@formgrid/design-schema':
+        specifier: workspace:*
+        version: link:../../packages/design-schema
+      '@formgrid/geometry-validation':
+        specifier: workspace:*
+        version: link:../../packages/geometry-validation
+      '@formgrid/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      convex:
+        specifier: 1.52.0
+        version: 1.52.0(react@19.3.1)
+    devDependencies:
+      tsx:
+        specifier: 4.23.16
+        version: 4.23.16
+
   apps/cad-worker:
     dependencies:
       '@formgrid/cad-adapter':
@@ -208,7 +230,21 @@ importers:
 
   packages/agent-tools: {}
 
-  packages/bim-adapter: {}
+  packages/bim-adapter:
+    dependencies:
+      '@formgrid/design-schema':
+        specifier: workspace:*
+        version: link:../design-schema
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@formgrid/geometry-validation':
+        specifier: workspace:*
+        version: link:../geometry-validation
+      web-ifc:
+        specifier: 0.0.81
+        version: 0.0.81
 
   packages/cad-adapter:
     dependencies:
@@ -2947,6 +2983,9 @@ packages:
   w3c-xmlserializer@6.0.0:
     resolution: {integrity: sha512-4Nsy8K5Tr6SPDH9jhKJOHf7ChDrc1zufZTVSF7x72hwuEXBqxqk9G6cK+K2NRUtB3iELRJqjXb4JPDMBjMTl2Q==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  web-ifc@0.0.81:
+    resolution: {integrity: sha512-1RV6EGpny6im7USgSXMn0HYavy4VCNZCp9UV+zfy1xffku3OBLL5DxQR475HMgs1CCfMvxG41dqGtQYAkGS5lw==}
 
   webgl-constants@1.1.1:
     resolution: {integrity: sha512-LkBXKjU5r9vAW7Gcu3T5u+5cvSvh5WwINdr0C+9jpzVB41cjQAP5ePArDtk/WHYdVj0GefCgM73BA7FlIiNtdg==}
@@ -5749,6 +5788,8 @@ snapshots:
   w3c-xmlserializer@6.0.0:
     dependencies:
       xml-name-validator: 5.0.0
+
+  web-ifc@0.0.81: {}
 
   webgl-constants@1.1.1: {}
 

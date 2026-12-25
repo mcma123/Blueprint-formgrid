@@ -6,6 +6,7 @@ import { convex } from "./lib/convex";
 import { Landing } from "./pages/Landing";
 import { SignIn } from "./pages/SignIn";
 import { Dashboard } from "./pages/Dashboard";
+import { RouteError } from "./pages/RouteError";
 import { lazy, Suspense, type ReactNode } from "react";
 
 const Studio = lazy(() => import("./pages/studio/Studio").then((m) => ({ default: m.Studio })));
@@ -42,18 +43,23 @@ function RequireAuth() {
 }
 
 const router = createBrowserRouter([
-  { path: "/", element: <Landing /> },
-  { path: "/signin", element: <SignIn /> },
-  { path: "/docs", element: <Docs /> },
-  { path: "/demo/:demoId", element: wait(<DemoProject />) },
   {
-    element: <RequireAuth />,
+    errorElement: <RouteError />,
     children: [
-      { path: "/app", element: <Dashboard /> },
-      { path: "/app/p/:projectId", element: wait(<Studio />) },
+      { path: "/", element: <Landing /> },
+      { path: "/signin", element: <SignIn /> },
+      { path: "/docs", element: <Docs /> },
+      { path: "/demo/:demoId", element: wait(<DemoProject />) },
+      {
+        element: <RequireAuth />,
+        children: [
+          { path: "/app", element: <Dashboard /> },
+          { path: "/app/p/:projectId", element: wait(<Studio />) },
+        ],
+      },
+      { path: "*", element: <Navigate to="/" replace /> },
     ],
   },
-  { path: "*", element: <Navigate to="/" replace /> },
 ]);
 
 export function App() {

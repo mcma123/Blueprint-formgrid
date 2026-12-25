@@ -18,7 +18,8 @@
     "verify:bim": "cd apps/bim-worker && uv run pytest -q",
     "smoke:e2e": "tsx infrastructure/scripts/e2e-smoke.ts",
     "test:convex": "vitest run --config tests/convex/vitest.config.ts",
-    "demo:assets": "tsx infrastructure/scripts/build-demo-assets.ts"
+    "demo:assets": "tsx infrastructure/scripts/build-demo-assets.ts",
+    "smoke:bim": "tsx infrastructure/scripts/e2e-bim.ts"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",
