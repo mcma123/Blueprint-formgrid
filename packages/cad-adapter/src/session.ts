@@ -319,6 +319,24 @@ export class CadSession {
    * save and export, a typed method with a path built here, never an allowlisted command; the
    * engine's own file scope (--require-allow-path) refuses anything outside the folder as well.
    */
+  async importDxfOutline(text: string, thickness: number, bodyName: string): Promise<unknown> {
+    // A 2D DXF outline (4.9.1): its curves go into a new sketch as text (no file path is given
+    // to the engine), then the closed profiles are extruded by the thickness.
+    if (text.length > 64 * 1024 * 1024)
+      throw new CadError("UNSUPPORTED_FORMAT", "the DXF is larger than 64 MB");
+    const inserted = await this.tool("call_command", {
+      id: "sketch.insert_dxf",
+      params: { text, name: "Imported outline" },
+    });
+    await this.runBatch([
+      {
+        command: "solid.extrude",
+        params: { sketch: "Imported outline", distance: thickness, body_name: bodyName },
+      },
+    ]);
+    return inserted;
+  }
+
   async importFile(
     baseName: string,
     extension: "step" | "stp" | "igs" | "iges" | "stl" | "obj",

@@ -3,11 +3,13 @@
 Status: accepted (2026-12-25)
 
 ## Context
+
 Phase 4 asked for a generic way to run worker tools on other compute (§18), import of existing
 CAD/BIM files (§20) and constraint optimisation (§11, OR-Tools). Windmill, Apify and a remote
 compute host are not available on this machine; nothing may be claimed that is not verified.
 
 ## Decisions
+
 1. **`@formgrid/execution`.** One `ExecutionBackend` interface. `LocalProcessBackend` spawns a
    named tool (allowlisted by name, scrubbed environment, timeout). `HttpComputeBackend` posts the
    task and its input files to a compute service and takes back the output folder, every file
@@ -29,9 +31,18 @@ compute host are not available on this machine; nothing may be claimed that is n
    is re-checked with shapely; a failed check is an error, never a result. Infeasible requests
    are reported as infeasible.
 
+5. **Importing an attachment as a part** (studio "Import as part", `imports.fromAttachment`): the
+   part specification gets an `imported` component whose `source` names the attachment (format,
+   artifact id, storage key). Every build checks that the source is a ready attachment of the same
+   project, and the CAD worker refuses keys outside the project's attachments, so no
+   specification — manual or agent-written — can reach another project's files. STEP/IGES/STL/OBJ
+   go through the engine importers; a 2D DXF outline goes into a sketch as text
+   (`sketch.insert_dxf`, no file path) and is extruded by the thickness the user enters. Mesh
+   imports (STL/OBJ) produce GLB/STL/OBJ/3MF but not STEP/IGES, which need solid faces. The agent
+   cannot draft imported parts and says the button exists instead of claiming to read files.
+
 ## Not done (kept open)
-- Import is available to the workers and verified by tests; the studio does not yet offer an
-  "import this attachment" action (a revision without a specification needs its own job type).
-- DXF import is not implemented.
+
+- Imported parts inside assemblies (an import is built on its own for now).
 - The optimiser is not yet called by the architectural agent; the deterministic layout rules
   (ADR-008) still lay out programmes.

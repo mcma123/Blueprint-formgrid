@@ -679,6 +679,7 @@ export function Studio() {
                 <ChatPanel
                   projectId={projectId}
                   readOnly={!canEdit}
+                  allowImport={canEdit && project.category !== "architectural"}
                   onOpenJob={(id) => {
                     setFocusJob(id);
                     setBottomTab("jobs");

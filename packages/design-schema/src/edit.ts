@@ -26,6 +26,9 @@ export const PARAMETER_GROUP: Readonly<Record<string, FeatureGroup>> = {
   chamferSize: "body",
   outerDiameter: "body",
   bottomLength: "body",
+  leg1: "body",
+  leg2: "body",
+  bendRadius: "body",
   bottomWidth: "body",
   topLength: "body",
   topWidth: "body",
@@ -59,6 +62,17 @@ export function flattenRecipe(recipe: MechanicalRecipe): Record<string, number> 
       break;
     case "cylinder":
       Object.assign(out, { diameter: recipe.diameter, height: recipe.height });
+      break;
+    case "imported":
+      if (recipe.thickness !== undefined) out.thickness = recipe.thickness;
+      break;
+    case "bentRod":
+      Object.assign(out, {
+        diameter: recipe.diameter,
+        leg1: recipe.leg1,
+        leg2: recipe.leg2,
+        bendRadius: recipe.bendRadius,
+      });
       break;
     case "taper":
       Object.assign(out, {
@@ -172,7 +186,9 @@ export function diffSpecifications(
         c.parameters.chamferSize !== undefined ||
         c.type === "tube" ||
         c.type === "shaft" ||
-        c.type === "taper",
+        c.type === "taper" ||
+        c.type === "bentRod" ||
+        c.type === "imported",
     ) || sp.parameters.cornerRadius !== undefined;
   if (rounded(parent) || rounded(next))
     return {

@@ -4,6 +4,7 @@ import {
   type MechanicalRecipe,
   type ResolvedComponent,
 } from "@formgrid/design-schema";
+import { CadError } from "./errors.js";
 import type { EngineCommand } from "./schemas.js";
 
 /**
@@ -232,6 +233,80 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
         },
       };
     }
+
+    case "bentRod": {
+      // Sweep (Phase 4): a circle on XY swept along line–arc–line drawn on the XZ plane (whose
+      // vertical axis is world −Z, so heights are negative). Exact volume: π d²/4 × path length.
+      const r = recipe;
+      const base = bodyName.replace(/[^A-Za-z0-9 _-]/g, "");
+      const k = r.bendRadius / Math.SQRT2;
+      const pathSketch = `${base} path`;
+      const profileSketch = `${base} profile`;
+      emit({ command: "sketch.create", params: { plane: "XZ", name: pathSketch } });
+      emit({
+        command: "sketch.line",
+        params: {
+          points: [
+            [0, 0],
+            [0, -(r.leg1 - r.bendRadius)],
+          ],
+          ids: ["p1"],
+        },
+      });
+      emit({
+        command: "sketch.arc.three_point",
+        params: {
+          start: [0, -(r.leg1 - r.bendRadius)],
+          through: [r.bendRadius - k, -(r.leg1 - r.bendRadius) - k],
+          end: [r.bendRadius, -r.leg1],
+          id: "p2",
+        },
+      });
+      emit({
+        command: "sketch.line",
+        params: {
+          points: [
+            [r.bendRadius, -r.leg1],
+            [r.leg2, -r.leg1],
+          ],
+          ids: ["p3"],
+        },
+      });
+      emit({ command: "sketch.finish", params: {} });
+      emit({ command: "sketch.create", params: { plane: "XY", name: profileSketch } });
+      emit({ command: "sketch.circle.center", params: { center: [0, 0], diameter: r.diameter } });
+      emit({ command: "sketch.finish", params: {} });
+      emit({
+        command: "solid.sweep",
+        params: {
+          sketch: profileSketch,
+          path_sketch: pathSketch,
+          path: ["p1", "p2", "p3"],
+          body_name: bodyName,
+        },
+      });
+      const len = r.leg1 - r.bendRadius + (Math.PI * r.bendRadius) / 2 + (r.leg2 - r.bendRadius);
+      return {
+        commands,
+        commandGroups,
+        parameters,
+        bodyName,
+        expected: {
+          bboxMin: [-r.diameter / 2, -r.diameter / 2, 0],
+          bboxMax: [r.leg2, r.diameter / 2, r.leg1 + r.diameter / 2],
+          volumeMm3: ((Math.PI * r.diameter * r.diameter) / 4) * len,
+          bodyCount: 1,
+          holes,
+        },
+      };
+    }
+
+    case "imported":
+      // Imported parts are built from their source file (pipeline.buildFromSpec), never translated.
+      throw new CadError(
+        "UNSUPPORTED_FORMAT",
+        "an imported part is built from its source file, not from commands",
+      );
 
     case "taper": {
       // Loft (Phase 4): bottom and top rectangles on XY planes, joined by a ruled loft.

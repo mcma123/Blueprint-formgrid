@@ -137,6 +137,18 @@ export const componentSchema = z.object({
   name: z.string().max(120).optional(),
   materialId: idSchema.optional(),
   parameters: z.record(z.string(), parameterSchema).default({}),
+  /**
+   * Imported parts (Phase 4, 4.9.1): the project attachment the geometry comes from. The backend
+   * checks it is a ready attachment of the same project before any build.
+   */
+  source: z
+    .object({
+      format: z.enum(["step", "iges", "stl", "obj", "dxf"]),
+      artifactId: z.string().min(1).max(64),
+      storageKey: z.string().min(1).max(512),
+      fileName: z.string().min(1).max(200),
+    })
+    .optional(),
   quantity: z.number().int().positive().default(1),
   /**
    * Where the part sits in an assembly (Phase 4), in the spec's units: its local origin is moved

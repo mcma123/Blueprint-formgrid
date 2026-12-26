@@ -89,6 +89,8 @@ export interface BuildOptions {
   callTimeoutMs?: number;
   /** Title block data. Without it, no drawing is made. */
   drawing?: DrawingInfo;
+  /** Imported parts (4.9.1): the source file, already downloaded into the job folder. */
+  importSourcePath?: string;
 }
 
 export interface ModifyOptions extends BuildOptions {
@@ -144,6 +146,28 @@ function featuresFrom(batch: BatchResult, groups: FeatureGroup[], offset = 0): F
  * Throws CadError with a precise code on any failure; never reports success it did not measure.
  */
 export async function buildFromSpec(opts: BuildOptions): Promise<DesignResult> {
+  const only = opts.spec.components.length === 1 ? opts.spec.components[0] : undefined;
+  if (only?.type === "imported") {
+    // Imported part: geometry from its source file, measured and re-exported by the engine.
+    if (!only.source || !opts.importSourcePath)
+      throw new CadError("UNSUPPORTED_FORMAT", "the imported part's source file is missing");
+    const t = only.parameters.thickness;
+    const thickness =
+      typeof t === "number"
+        ? t
+        : t && typeof t === "object" && "value" in t
+          ? Number(t.value)
+          : undefined;
+    const { importFromFile } = await import("./import.js");
+    const result = await importFromFile({
+      ...opts,
+      sourcePath: opts.importSourcePath,
+      format: only.source.format,
+      ...(thickness ? { thickness } : {}),
+      bodyName: (only.name ?? "Imported part").slice(0, 60),
+    });
+    return result;
+  }
   await opts.onStage?.("translating");
   const translated = translate(opts.spec);
   return withSession(opts, async (session) => {

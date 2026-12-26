@@ -21,6 +21,8 @@ export const MECHANICAL_COMPONENT_TYPES = [
   "tube",
   "shaft",
   "taper",
+  "bentRod",
+  "imported",
 ] as const;
 export type MechanicalComponentType = (typeof MECHANICAL_COMPONENT_TYPES)[number];
 
@@ -194,6 +196,34 @@ export const taperRecipeSchema = z.object({
   height: mm,
 });
 
+/**
+ * A bent rod (Phase 4, sweep): a round bar up leg1 along Z, a quarter bend of bendRadius, then
+ * leg2 along X. Legs are measured to where the two centre lines meet.
+ */
+export const bentRodRecipeSchema = z
+  .object({ type: z.literal("bentRod"), diameter: mm, leg1: mm, leg2: mm, bendRadius: mm })
+  .refine((r) => 2 * r.bendRadius >= r.diameter, {
+    message:
+      "the bend radius must be at least half the diameter (the bar would fold through itself)",
+    path: ["bendRadius"],
+  })
+  .refine((r) => r.bendRadius < r.leg1 && r.bendRadius < r.leg2, {
+    message: "the bend radius must be shorter than both legs",
+    path: ["bendRadius"],
+  });
+
+/** An imported part (4.9.1): geometry from a file; a DXF outline is extruded by `thickness`. */
+export const importedRecipeSchema = z
+  .object({
+    type: z.literal("imported"),
+    format: z.enum(["step", "iges", "stl", "obj", "dxf"]),
+    thickness: mm.optional(),
+  })
+  .refine((r) => r.format !== "dxf" || r.thickness !== undefined, {
+    message: "a DXF outline needs a thickness to extrude",
+    path: ["thickness"],
+  });
+
 export const mechanicalRecipeSchema = z.union([
   boxRecipeSchema,
   enclosureRecipeSchema,
@@ -202,6 +232,8 @@ export const mechanicalRecipeSchema = z.union([
   tubeRecipeSchema,
   shaftRecipeSchema,
   taperRecipeSchema,
+  bentRodRecipeSchema,
+  importedRecipeSchema,
 ]);
 export type MechanicalRecipe = z.infer<typeof mechanicalRecipeSchema>;
 
@@ -213,6 +245,8 @@ const RECIPE_SCHEMAS = {
   tube: tubeRecipeSchema,
   shaft: shaftRecipeSchema,
   taper: taperRecipeSchema,
+  bentRod: bentRodRecipeSchema,
+  imported: importedRecipeSchema,
 } as const satisfies Record<MechanicalComponentType, z.ZodType>;
 export type EnclosureRecipe = z.infer<typeof enclosureRecipeSchema>;
 
@@ -286,6 +320,22 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
       });
       return;
     }
+    if (c.type === "imported" && (spec.components.length > 1 || !c.source)) {
+      issues.push({
+        path: `components.${i}`,
+        message: c.source
+          ? "an imported part is built on its own for now, not inside an assembly"
+          : "an imported part needs its source file",
+      });
+      return;
+    }
+    if (c.type !== "imported" && c.source) {
+      issues.push({
+        path: `components.${i}.source`,
+        message: "only imported parts have a source file",
+      });
+      return;
+    }
     const get = (k: string) => c.parameters[k] ?? spec.parameters[k];
     const L = (k: string) => lengthMm(get(k), spec.units);
     const groupOrNone = <T>(keys: string[], build: () => T): T | undefined => {
@@ -315,6 +365,22 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
         break;
       case "cylinder":
         raw = { type: "cylinder", diameter: L("diameter"), height: L("height") };
+        break;
+      case "imported":
+        raw = {
+          type: "imported",
+          format: c.source?.format,
+          ...(get("thickness") !== undefined ? { thickness: L("thickness") } : {}),
+        };
+        break;
+      case "bentRod":
+        raw = {
+          type: "bentRod",
+          diameter: L("diameter"),
+          leg1: L("leg1"),
+          leg2: L("leg2"),
+          bendRadius: L("bendRadius"),
+        };
         break;
       case "taper":
         raw = {

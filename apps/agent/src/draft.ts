@@ -7,6 +7,14 @@ import {
   type DesignSpecification,
 } from "@formgrid/design-schema";
 
+/** Types the agent may draft: everything but "imported", which only comes from an attachment. */
+const AGENT_PART_TYPES = MECHANICAL_COMPONENT_TYPES.filter(
+  (t): t is Exclude<(typeof MECHANICAL_COMPONENT_TYPES)[number], "imported"> => t !== "imported",
+) as [
+  Exclude<(typeof MECHANICAL_COMPONENT_TYPES)[number], "imported">,
+  ...Exclude<(typeof MECHANICAL_COMPONENT_TYPES)[number], "imported">[],
+];
+
 /**
  * What the LLM is allowed to produce: a SMALL structured draft, not engine commands and not
  * the full specification. Code turns it into a specification and validates it (§10, §12).
@@ -14,7 +22,7 @@ import {
 const num = z.number().nullable();
 
 const partSchema = z.object({
-  type: z.enum(MECHANICAL_COMPONENT_TYPES),
+  type: z.enum(AGENT_PART_TYPES),
   name: z.string().describe("short human name, e.g. 'Raspberry Pi 4 enclosure'"),
   length: num.describe("mm, along X"),
   width: num.describe("mm, along Y"),
@@ -30,6 +38,11 @@ const partSchema = z.object({
   ),
   ventSlotWidth: num.describe("mm slot width along X, or null"),
   ventSlotHeight: num.describe("mm slot height along Z, or null"),
+  leg1: num.describe("mm, bentRod only: the first straight leg, along Z"),
+  leg2: num.describe("mm, bentRod only: the second leg, along X"),
+  bendRadius: num.describe(
+    "mm, bentRod only: centre-line radius of the bend (at least half the diameter)",
+  ),
   bottomLength: num.describe("mm, taper only: bottom rectangle along X"),
   bottomWidth: num.describe("mm, taper only"),
   topLength: num.describe("mm, taper only: top rectangle along X"),
@@ -132,6 +145,7 @@ const PART_KEYS = {
   tube: ["outerDiameter", "innerDiameter", "height"],
   shaft: ["diameter1", "length1", "diameter2", "length2", "diameter3", "length3"],
   taper: ["bottomLength", "bottomWidth", "topLength", "topWidth", "height"],
+  bentRod: ["diameter", "leg1", "leg2", "bendRadius"],
   cylinder: ["diameter", "height"],
   plate: [
     "length",

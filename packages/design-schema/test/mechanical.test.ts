@@ -141,3 +141,48 @@ describe("resolveMechanicalComponents", () => {
     expect(dup.ok).toBe(false);
   });
 });
+
+describe("imported parts (Phase 4, 4.9.1)", () => {
+  const src = {
+    format: "dxf" as const,
+    artifactId: "a1",
+    storageKey: "projects/p/attachments/a1/x.dxf",
+    fileName: "x.dxf",
+  };
+  const spec = (components: unknown[]) => ({
+    schemaVersion: "1.0",
+    projectType: "mechanical",
+    name: "Import",
+    units: "mm",
+    components,
+  });
+  const resolved = (components: unknown[]): { issues: { message: string }[] } => {
+    const p = parseDesignSpecification(spec(components));
+    if (!p.ok) return { issues: p.issues };
+    const r = resolveMechanicalComponents(p.spec);
+    return { issues: r.ok ? [] : r.issues };
+  };
+  it("accepts a DXF outline with a thickness, alone", () => {
+    expect(
+      resolved([{ id: "part", type: "imported", source: src, parameters: { thickness: 5 } }])
+        .issues,
+    ).toEqual([]);
+  });
+  it("refuses a DXF without thickness, an import inside an assembly, and a source on other parts", () => {
+    expect(resolved([{ id: "part", type: "imported", source: src }]).issues.length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      resolved([
+        { id: "a", type: "imported", source: { ...src, format: "step" } },
+        { id: "b", type: "box", parameters: { length: 1, width: 1, height: 1 } },
+      ]).issues.length,
+    ).toBeGreaterThan(0);
+    expect(
+      resolved([
+        { id: "b", type: "box", source: src, parameters: { length: 1, width: 1, height: 1 } },
+      ]).issues.length,
+    ).toBeGreaterThan(0);
+    expect(resolved([{ id: "c", type: "imported" }]).issues[0]!.message).toMatch(/source file/);
+  });
+});

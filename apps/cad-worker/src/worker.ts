@@ -212,7 +212,32 @@ export class CadWorker {
       const spec = this.parse(claim.spec, "specification");
       await rm(workDir, { recursive: true, force: true });
       await mkdir(workDir, { recursive: true });
+      // Imported part (4.9.1): fetch its source file into the job folder first. The key must be an
+      // attachment of this very project (the backend checked it too).
+      let importSourcePath: string | undefined;
+      const imported = spec.components.length === 1 ? spec.components[0]?.source : undefined;
+      if (imported) {
+        if (!imported.storageKey.startsWith(`projects/${projectId}/attachments/`))
+          throw new CadError(
+            "UNSUPPORTED_FORMAT",
+            "the imported part's source is not an attachment of this project",
+          );
+        const url = await this.signer.sign({
+          key: imported.storageKey,
+          method: "GET",
+          expiresInSeconds: 120,
+        });
+        const res = await fetch(url);
+        if (!res.ok)
+          throw new CadError(
+            "UNSUPPORTED_FORMAT",
+            `the source file could not be downloaded (HTTP ${res.status})`,
+          );
+        importSourcePath = resolve(workDir, `upload.${imported.format}`);
+        await writeFile(importSourcePath, Buffer.from(await res.arrayBuffer()));
+      }
       const common = {
+        ...(importSourcePath ? { importSourcePath } : {}),
         engine: this.engine,
         registry: this.registry,
         workDir,

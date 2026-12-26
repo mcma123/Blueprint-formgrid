@@ -255,6 +255,11 @@ run("chamfer and boolean cut on the real engine (Phase 4, 4.2.5)", () => {
         { bottomLength: 80, bottomWidth: 60, topLength: 40, topWidth: 20, height: 50 },
         (50 / 6) * (4800 + 800 + 4 * 2400),
       ],
+      [
+        "bentRod",
+        { diameter: 10, leg1: 60, leg2: 50, bendRadius: 15 },
+        25 * Math.PI * (45 + 7.5 * Math.PI + 35),
+      ],
     ] as const) {
       const workDir = await mkdtemp(join(tmpdir(), "fg-feat-"));
       try {
@@ -353,4 +358,84 @@ run("import on the real engine (Phase 4, 4.9.1)", () => {
       await rm(a, { recursive: true, force: true });
     }
   }, 400_000);
+});
+
+run("imported parts through buildFromSpec (Phase 4, 4.9.1)", () => {
+  it("a DXF outline is extruded and a STEP file imported, both capped at engineering review", async () => {
+    const registry = await CommandRegistry.discover(engine!, join(root, ".test-work", "cache"));
+    const { buildFromSpec } = await import("../src/index.js");
+    const { writeFile } = await import("node:fs/promises");
+    const dir = await mkdtemp(join(tmpdir(), "fg-impspec-"));
+    try {
+      // A 100 × 60 outline with two Ø8 holes, written as DXF R12 text.
+      const ent = (s: string[]) => s.join("\n");
+      const line = (x1: number, y1: number, x2: number, y2: number) =>
+        ent(["0", "LINE", "8", "0", "10", `${x1}`, "20", `${y1}`, "11", `${x2}`, "21", `${y2}`]);
+      const circle = (x: number, y: number, r: number) =>
+        ent(["0", "CIRCLE", "8", "0", "10", `${x}`, "20", `${y}`, "40", `${r}`]);
+      const dxf = ent([
+        "0",
+        "SECTION",
+        "2",
+        "HEADER",
+        "9",
+        "$INSUNITS",
+        "70",
+        "4",
+        "0",
+        "ENDSEC",
+        "0",
+        "SECTION",
+        "2",
+        "ENTITIES",
+        line(0, 0, 100, 0),
+        line(100, 0, 100, 60),
+        line(100, 60, 0, 60),
+        line(0, 60, 0, 0),
+        circle(20, 30, 4),
+        circle(80, 30, 4),
+        "0",
+        "ENDSEC",
+        "0",
+        "EOF",
+      ]);
+      await writeFile(join(dir, "outline.dxf"), dxf);
+      const work = await mkdtemp(join(tmpdir(), "fg-impspec-w-"));
+      const r = parseDesignSpecification({
+        schemaVersion: "1.0",
+        projectType: "mechanical",
+        name: "Plate",
+        units: "mm",
+        components: [
+          {
+            id: "part",
+            type: "imported",
+            name: "Plate",
+            parameters: { thickness: 5 },
+            source: {
+              format: "dxf",
+              artifactId: "a",
+              storageKey: "projects/p/attachments/a/outline.dxf",
+              fileName: "outline.dxf",
+            },
+          },
+        ],
+      });
+      if (!r.ok) throw new Error(JSON.stringify(r.issues));
+      const out = await buildFromSpec({
+        engine: engine!,
+        registry,
+        workDir: work,
+        fileBase: "design",
+        spec: r.spec,
+        exports: ["glb", "step"],
+        importSourcePath: join(dir, "outline.dxf"),
+      });
+      expect(out.measure.total.volume_mm3).toBeCloseTo((6000 - 2 * Math.PI * 16) * 5, 3);
+      expect(out.validation.status).toBe("requires_engineering_review");
+      await rm(work, { recursive: true, force: true });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 240_000);
 });

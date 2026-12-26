@@ -123,6 +123,23 @@ export async function enqueueBuild(
   plan: BuildPlan["kind"];
 }> {
   const { project, spec } = args;
+  // Imported parts (4.9.1): the source must be a ready attachment of this very project, so no
+  // specification (manual or agent) can point a worker at another project's files.
+  for (const c of spec.components) {
+    if (!c.source) continue;
+    const a = await ctx.db.get(c.source.artifactId as Id<"artifacts">).catch(() => null);
+    if (
+      !a ||
+      a.projectId !== project._id ||
+      a.kind !== "attachment" ||
+      a.status !== "ready" ||
+      a.storageKey !== c.source.storageKey
+    )
+      throw appError(
+        "INVALID_INPUT",
+        "an imported part's source must be a ready attachment of this project",
+      );
+  }
   const plan = await planBuild(ctx, project, spec);
   return queueJob(ctx, {
     ...args,

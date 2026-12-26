@@ -707,6 +707,70 @@ async function collabChecks() {
   } else check("operator account exists (run pnpm smoke:collab first)", false);
 }
 
+/** Phase 4 (4.9.1): a STEP attachment in the chat is imported as a part from the studio. */
+async function importChecks() {
+  if (process.env.SKIP_AI === "1") return;
+  await refreshClient();
+  const rev = await client.query(api.revisions.listForProject, { projectId });
+  const latest = rev[0] ? await client.query(api.revisions.get, { revisionId: rev[0]._id }) : null;
+  const step = latest?.artifacts.find((x) => x.kind === "step");
+  if (!step) return check("a STEP file is available to import", false);
+  const { url: dl } = await client.action(api.artifacts.downloadUrl, { artifactId: step._id });
+  const bytes = Buffer.from(await (await fetch(dl)).arrayBuffer());
+  const target = await client.mutation(api.projects.create, {
+    name: `Import target ${suffix}`,
+    category: "mechanical",
+  });
+  const up = await client.action(api.artifacts.requestAttachmentUpload, {
+    projectId: target,
+    fileName: "enclosure.step",
+    mimeType: "model/step",
+    bytes: bytes.length,
+  });
+  await fetch(up.uploadUrl, {
+    method: "PUT",
+    headers: { "content-type": "model/step" },
+    body: bytes,
+  });
+  await client.action(api.artifacts.confirmAttachment, {
+    artifactId: up.artifactId as Id<"artifacts">,
+  });
+  await client.mutation(api.messages.send, {
+    projectId: target,
+    content: "Here is our existing enclosure as STEP.",
+    attachmentIds: [up.artifactId as Id<"artifacts">],
+  });
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${target}` });
+  await waitFor(`document.querySelector('nav[aria-label="Workspace modes"]')`, 45000);
+  await clickButton("AI chat").catch(() => undefined);
+  check(
+    "the chat offers to import the STEP attachment as a part",
+    await waitFor(
+      `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === "Import as part")`,
+      20000,
+    ),
+  );
+  await clickButton("Import as part");
+  check(
+    "importing queues a CAD job",
+    await waitFor(`/queued: see Jobs/.test(document.body.innerText)`, 15000),
+  );
+  let done = false;
+  for (let i = 0; i < 120 && !done; i++) {
+    const r = await client.query(api.revisions.listForProject, { projectId: target });
+    done = r.length > 0;
+    if (!done) await sleep(1000);
+  }
+  const r = await client.query(api.revisions.listForProject, { projectId: target });
+  check(
+    "the imported part becomes a revision that needs engineering review",
+    r[0]?.validationStatus === "requires_engineering_review",
+    r[0]?.validationStatus,
+  );
+  await sleep(1500);
+  await shot("55-import");
+}
+
 /** Phase 7: a part drawing — rendered, read by the model, recreated by the CAD engine. */
 async function trainPartChecks() {
   if (process.env.SKIP_AI === "1") return;
@@ -945,6 +1009,7 @@ try {
   await assemblyChecks();
   await trainChecks();
   await trainPartChecks();
+  await importChecks();
   await collabChecks();
 
   check("no uncaught page exceptions", errors.length === 0, errors.slice(0, 3).join(" | "));

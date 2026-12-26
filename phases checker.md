@@ -24,7 +24,7 @@
 | 1 | Functional proof of concept (mechanical MVP) | In progress | 2026-12-22 | | AI prompt path verified live with a real model (2026-12-25). Open: 1.5.9, 1.6.1, 1.7.1 and AC15 (Docker / S3) |
 | 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Exit gate complete. Open only: 2.7.11 (live explanation of a failing revision not yet exercised) |
 | 3 | Architectural BIM | In progress | 2026-12-25 | | Exit gate complete (prompt → IFC verified live). Open: 3.1.4 (Windmill, needs Docker), 3.4.5/3.7.2 (stairs, multi-storey: Phase 4) |
-| 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Exit gate complete. Open: sweep (4.2.5), DXF import + studio import action (4.9.1); blocked: Apify (4.5.3), live Neo4j (4.8.4–5) |
+| 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Exit gate complete. Blocked: Apify (4.5.3, needs a token), live Neo4j (4.8.4–5, needs a server) |
 | 5 | Collaboration & commercial readiness | In progress | 2026-12-25 | | Exit gate complete. Open: community gallery/remix (5.2.4), billing (5.4.1) and pricing page (5.4.4) — no plans decided |
 | 6 | Deployment & operations hardening | In progress | 2026-12-25 | | Prepared and verified natively on Linux (all smokes, 40-job load test, restore drill). Open: Docker builds and the VPS exit gate (no Docker here; deploy not yet authorised) |
 | 7 | Train mode: learn from existing blueprints | Complete | 2026-12-25 | | All items and exit gate ticked (synthetic/engine-made drawings; add real drawings to the held-out set) |
@@ -556,8 +556,8 @@
   > Assembly mode: parts measured where placed, interference result, change impact, "Isolate in 3D" (browser-checked).
 - [x] 4.2.4 Interference/collision check between components
   > Engine inspect.interference: an overlap of exactly π×10²×5 mm³ is caught; such a revision is never made current.
-- [ ] 4.2.5 Advanced features where the engine supports them: revolve, loft, sweep, fillet, chamfer, booleans
-  > PARTIAL: fillet (rounded edges), chamfer (bevelled edges), boolean cut (tube), revolve (stepped shaft) and loft (tapered block), each with exact analytic volume on the real engine and offered to the agent. Sweep is not exposed yet.
+- [x] 4.2.5 Advanced features where the engine supports them: revolve, loft, sweep, fillet, chamfer, booleans
+  > Fillet (rounded edges), chamfer, boolean cut (tube), revolve (stepped shaft), loft (tapered block) and sweep (bent rod: circle along line–arc–line), each with the exact analytic volume on the real engine and offered to the agent.
 - [x] 4.2.6 Conveyor-system example prompt verified
   > "Create a mechanical assembly for a small conveyor system" through the live model: 9–11 placed parts (belt, rails, rollers, legs), no overlaps, validated, 3 of 3 runs.
 
@@ -618,8 +618,8 @@
   > PARTIAL: query templates for dependencies, impact, hierarchy, materials, traceability, spatial; not run against Neo4j yet. BLOCKED on a Neo4j server.
 
 ### 4.9 Import/export expansion (§20)
-- [ ] 4.9.1 Import: STEP, IGES, STL, OBJ, IFC, DXF (each verified)
-  > PARTIAL: STEP and IGES (exact volume), STL and OBJ (within 0.04%) round-tripped through the real engine; IFC read by IfcOpenShell (same room areas as built, schema checked). Imports are capped at "requires engineering review". Not yet: DXF, and an "import this attachment" action in the studio.
+- [x] 4.9.1 Import: STEP, IGES, STL, OBJ, IFC, DXF (each verified)
+  > STEP/IGES (exact volume) and STL/OBJ (within 0.04 %) through the engine importers, DXF outlines extruded by a thickness (exact volume), IFC via IfcOpenShell and Train mode; studio "Import as part" on CAD attachments; sources must be the same project's attachments; imports stay "requires engineering review" (live smoke:import, browser-checked).
 - [x] 4.9.2 Export: IGES, OBJ, DXF, PDF, JSON spec (each verified)
   > IGES, OBJ and 3MF (engine-tested, signature checks, live smoke); drawing SVG/PDF/DXF for parts and now assemblies (views, section, title block; real-engine test); JSON spec download.
 
@@ -904,3 +904,4 @@
 | 2026-12-25 | Phase 6 | Ticked 6.2.4, 6.3.1, 6.3.3, 6.3.4, 6.3.6, 6.4.1–6.4.5. Container items open (no Docker); exit gate open (VPS). Fixed: agent/API bound to 127.0.0.1 only, invalid compose YAML, CAD read-only cache path, key file not in .dockerignore | Claude |
 | 2026-12-25 | Phase 7 | Ticked 7.1.3–6, 7.2.1–4, 7.3.1–5 and all 4 exit-gate items. Partial: 7.1.1–2 (no PDF). Open: 7.2.5 mechanical drawings | Claude |
 | 2026-12-25 | Phase 7 | Ticked 7.1.1, 7.1.2 (PDF: vector + scanned, title-block scale, openings) and 7.2.5 (DXF part drawings → CAD parts); org-shared example library. Phase 7 complete | Claude |
+| 2026-12-25 | Phase 4 | Ticked 4.2.5 (sweep: bent rod) and 4.9.1 (DXF outline import, studio "Import as part", same-project source checks). Blocked: 4.5.3 Apify, 4.8.4–5 live Neo4j | Claude |

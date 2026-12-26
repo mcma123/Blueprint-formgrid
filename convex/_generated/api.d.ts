@@ -15,6 +15,7 @@ import type * as auth from "../auth.js";
 import type * as bom from "../bom.js";
 import type * as crons from "../crons.js";
 import type * as designJobs from "../designJobs.js";
+import type * as imports from "../imports.js";
 import type * as lib_build from "../lib/build.js";
 import type * as lib_chat from "../lib/chat.js";
 import type * as lib_errors from "../lib/errors.js";
@@ -51,6 +52,7 @@ declare const fullApi: ApiFromModules<{
   bom: typeof bom;
   crons: typeof crons;
   designJobs: typeof designJobs;
+  imports: typeof imports;
   "lib/build": typeof lib_build;
   "lib/chat": typeof lib_chat;
   "lib/errors": typeof lib_errors;

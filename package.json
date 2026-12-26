@@ -26,7 +26,8 @@
     "check:deploy": "tsx infrastructure/scripts/check-deploy-config.ts",
     "smoke:deploy": "tsx infrastructure/scripts/deploy-smoke.ts",
     "load:test": "tsx infrastructure/scripts/load-test.ts",
-    "smoke:train": "tsx infrastructure/scripts/e2e-train.ts"
+    "smoke:train": "tsx infrastructure/scripts/e2e-train.ts",
+    "smoke:import": "tsx infrastructure/scripts/e2e-import.ts"
   },
   "devDependencies": {
     "@edge-runtime/vm": "5.0.0",

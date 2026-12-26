@@ -10,15 +10,73 @@ import { cn } from "../../lib/cn";
 import { ChangeTable } from "./labels";
 
 /** AI conversation (§5.3 left panel): history, clarifications, assumptions, honest errors. */
+const IMPORTABLE = /\.(step|stp|igs|iges|stl|obj|dxf)$/i;
+
+/** Import a CAD attachment as a part (4.9.1); a DXF outline asks for its thickness first. */
+function ImportButton({
+  projectId,
+  artifactId,
+  fileName,
+}: {
+  projectId: Id<"projects">;
+  artifactId: Id<"artifacts">;
+  fileName: string;
+}) {
+  const importPart = useMutation(api.imports.fromAttachment);
+  const dxf = /\.dxf$/i.test(fileName);
+  const [asking, setAsking] = useState(false);
+  const [thickness, setThickness] = useState("5");
+  const [state, setState] = useState<string | null>(null);
+  const go = async () => {
+    setState("importing…");
+    try {
+      await importPart({ projectId, artifactId, ...(dxf ? { thickness: Number(thickness) } : {}) });
+      setState("queued: see Jobs");
+      setAsking(false);
+    } catch (e) {
+      setState(errorText(e).message);
+    }
+  };
+  return (
+    <span className="ml-1 inline-flex items-center gap-1">
+      {asking ? (
+        <>
+          <input
+            aria-label="Thickness in mm"
+            value={thickness}
+            onChange={(e) => setThickness(e.target.value)}
+            className="w-12 border border-[var(--ws-border)] bg-[var(--ws-raised)] px-1 text-[10.5px]"
+          />
+          mm
+          <button className="text-[var(--ws-accent)] hover:underline" onClick={() => void go()}>
+            extrude
+          </button>
+        </>
+      ) : (
+        <button
+          className="text-[var(--ws-accent)] hover:underline"
+          onClick={() => (dxf ? setAsking(true) : void go())}
+        >
+          Import as part
+        </button>
+      )}
+      {state && <span className="text-[var(--ws-muted)]">{state}</span>}
+    </span>
+  );
+}
+
 export function ChatPanel({
   projectId,
   onOpenJob,
   readOnly = false,
+  allowImport = false,
 }: {
   projectId: Id<"projects">;
   onOpenJob: (id: Id<"designJobs">) => void;
   /** Viewers and reviewers read the conversation but cannot send (Phase 5 roles). */
   readOnly?: boolean;
+  /** CAD attachments can be imported as parts (mechanical projects, editors). */
+  allowImport?: boolean;
 }) {
   const messages = useQuery(api.messages.list, { projectId });
   const send = useMutation(api.messages.send);
@@ -100,6 +158,13 @@ export function ChatPanel({
                         className="data border border-[var(--ws-border)] px-1.5 py-0.5 text-[10.5px] text-[var(--ws-muted)]"
                       >
                         {a.fileName} · {bytes(a.bytes)}
+                        {allowImport && IMPORTABLE.test(a.fileName) && (
+                          <ImportButton
+                            projectId={projectId}
+                            artifactId={a._id}
+                            fileName={a.fileName}
+                          />
+                        )}
                       </li>
                     ) : null,
                   )}

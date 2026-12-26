@@ -45,7 +45,10 @@ export const ATTACHMENT_TYPES: AttachmentType[] = [
     mime: "image/svg+xml",
     extensions: ["svg"],
     // An SVG document: optional XML declaration, comments or DOCTYPE, then the <svg> root.
-    sniff: (h) => /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i.test(ascii(h, 512)),
+    sniff: (h) =>
+      /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i.test(
+        ascii(h, 512),
+      ),
   },
   {
     kind: "cad",
@@ -59,6 +62,23 @@ export const ATTACHMENT_TYPES: AttachmentType[] = [
     extensions: ["stl"],
     // ASCII STL starts with "solid"; binary STL has an 80-byte header and no magic.
     sniff: () => true,
+  },
+  // Phase 4 (4.9.1): more CAD formats to import as parts.
+  {
+    kind: "cad",
+    mime: "model/iges",
+    extensions: ["igs", "iges"],
+    // IGES: 80-column records; the first is in the Start section (column 73 = "S").
+    sniff: (h) => ascii(h, 80).length === 80 && ascii(h, 80)[72] === "S",
+  },
+  {
+    kind: "cad",
+    mime: "model/obj",
+    extensions: ["obj"],
+    // Wavefront OBJ: text whose lines are comments or keywords such as v, vn, f, o, g, mtllib.
+    sniff: (h) =>
+      /^(\s*(#[^\n]*|(v|vn|vt|f|o|g|s|mtllib|usemtl)\s[^\n]*)?\r?\n)+/.test(ascii(h, 256)) &&
+      /(^|\n)v\s/.test(ascii(h, 1024)),
   },
   // Phase 7 (Train mode): drawings to recreate.
   {

@@ -123,3 +123,18 @@ describe("Train mode upload types", () => {
     expect(attachmentTypeForName("house.ifc")!.sniff(enc("ISO-10303-21;HEADER;"))).toBe(true);
   });
 });
+
+describe("import upload types (4.9.1)", () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  it("sniffs IGES and OBJ by content", () => {
+    const iges = "FORMGRID IGES".padEnd(72, " ") + "S      1\n";
+    expect(attachmentTypeForName("p.igs")!.sniff(enc(iges))).toBe(true);
+    expect(attachmentTypeForName("p.igs")!.sniff(enc("<html>"))).toBe(false);
+    expect(
+      attachmentTypeForName("p.obj")!.sniff(
+        enc("# made by x\no part\nv 0 0 0\nv 1 0 0\nf 1 2 3\n"),
+      ),
+    ).toBe(true);
+    expect(attachmentTypeForName("p.obj")!.sniff(enc("<!doctype html><html>"))).toBe(false);
+  });
+});

@@ -1,4 +1,4 @@
-import { copyFile } from "node:fs/promises";
+import { copyFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { validateImport } from "@formgrid/geometry-validation";
 import { CadError } from "./errors.js";
@@ -17,11 +17,16 @@ import { CadSession } from "./session.js";
  * specification to compare against, so the result is never "geometry validated": at best it
  * needs engineering review, with every measurement recorded.
  */
-export const IMPORT_FORMATS = ["step", "stp", "igs", "iges", "stl", "obj"] as const;
+export const IMPORT_FORMATS = ["step", "stp", "igs", "iges", "stl", "obj", "dxf"] as const;
 export type ImportFormat = (typeof IMPORT_FORMATS)[number];
 
 export async function importFromFile(
-  opts: Omit<BuildOptions, "spec"> & { sourcePath: string; format: ImportFormat },
+  opts: Omit<BuildOptions, "spec"> & {
+    sourcePath: string;
+    format: ImportFormat;
+    thickness?: number;
+    bodyName?: string;
+  },
 ): Promise<DesignResult> {
   if (!IMPORT_FORMATS.includes(opts.format))
     throw new CadError("UNSUPPORTED_FORMAT", `cannot import .${opts.format}`);
@@ -34,7 +39,16 @@ export async function importFromFile(
   });
   try {
     await opts.onStage?.("modelling");
-    const imported = await session.importFile("source", opts.format);
+    let imported: unknown;
+    if (opts.format === "dxf") {
+      if (!opts.thickness || !(opts.thickness > 0))
+        throw new CadError("UNSUPPORTED_FORMAT", "a DXF outline needs a thickness");
+      imported = await session.importDxfOutline(
+        await readFile(opts.sourcePath, "utf8"),
+        opts.thickness,
+        opts.bodyName ?? "Imported part",
+      );
+    } else imported = await session.importFile("source", opts.format);
     await opts.onStage?.("validating");
     const inspection = await session.inspect();
     const measure = await session.measure();
@@ -45,15 +59,29 @@ export async function importFromFile(
     const native = await session.save(opts.fileBase);
     files.push(await describeFile("native", native.path));
     await opts.onStage?.("exporting");
-    for (const format of opts.exports ?? ["glb", "step", "stl"]) {
+    // A mesh (STL/OBJ) has no solid faces: STEP and IGES need a B-rep, so they are not offered.
+    const mesh = ["stl", "obj"].includes(opts.format);
+    const wanted = opts.exports ?? ["glb", "step", "stl"];
+    const skipped: string[] = mesh ? wanted.filter((f) => f === "step" || f === "iges") : [];
+    for (const format of wanted.filter((f) => !skipped.includes(f))) {
       const out = await session.export(opts.fileBase, format, opts.meshQuality ?? "standard");
       files.push(await describeFile(format, out.path));
     }
+    const meshNote = skipped.length
+      ? [
+          {
+            check: "exports",
+            severity: "info" as const,
+            message: `a mesh import has no solid faces, so ${skipped.map((f) => f.toUpperCase()).join(" and ")} are not produced (GLB, STL, OBJ and 3MF are)`,
+          },
+        ]
+      : [];
     const validation = validateImport({
       format: opts.format,
       bodies: measure.bodies,
       exports: await Promise.all(files.map(exportCheck)),
     });
+    validation.findings.push(...meshNote);
     const lo = [0, 1, 2].map((i) => Math.min(...measure.bodies.map((b) => b.bbox.min[i]!))) as [
       number,
       number,
