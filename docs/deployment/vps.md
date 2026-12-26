@@ -42,7 +42,10 @@ From the self-hosting guide (github.com/convex/convex-backend, `self-hosted/READ
    `npx convex env set WORKER_SECRET …`, `AGENT_SECRET`, `AGENT_URL=http://agent:3400`,
    `STORAGE_BACKEND=s3`, `S3_ENDPOINT=https://$FILES_HOST` (browsers download through this host),
    `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `SIGNED_URL_TTL_SECONDS=300`,
-   `OPS_USERNAMES` (operators of `/app/ops`).
+   `OPS_USERNAMES` (operators of `/app/ops` and gallery moderators). Billing (ADR-014, optional):
+   `PAYFAST_MODE`, `PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_KEY`, `PAYFAST_PASSPHRASE`,
+   `PLAN_PRO_PRICE_ZAR`, `PLAN_TEAM_PRICE_ZAR`, `APP_URL=https://$APP_HOST`. PayFast must reach
+   `https://$CONVEX_SITE_HOST/payfast/itn` from the internet.
 4. Authentication: this version of Convex Auth signs sessions with the deployment's own keys; a
    fresh deployment needed no extra auth settings (verified on a fresh Linux deployment of the same
    backend release, 2026-12-25). The guide notes the auth CLI setup does not target self-hosted

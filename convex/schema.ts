@@ -232,6 +232,8 @@ export default defineSchema({
     meshQuality: v.optional(meshQuality),
     /** Last revision number handed out (builds reserve theirs when they start, §5.8). */
     revisionCounter: v.optional(v.number()),
+    /** Phase 5: the community gallery entry this project was remixed from. */
+    remixedFrom: v.optional(v.id("gallerySubmissions")),
     updatedAt: v.number(),
   })
     .index("by_owner_archived_updated", ["ownerId", "archived", "updatedAt"])
@@ -589,6 +591,73 @@ export default defineSchema({
     firedAt: v.number(),
     resolvedAt: v.optional(v.number()),
   }).index("by_rule_status", ["rule", "status"]),
+
+  // ---------------------------------------------------------------- Phase 5: billing (PayFast)
+  /** One PayFast subscription checkout; its id is the m_payment_id PayFast echoes back. */
+  subscriptions: defineTable({
+    userId: v.id("users"),
+    plan: v.union(v.literal("pro"), v.literal("team")),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("active"),
+      v.literal("cancelled"),
+      v.literal("failed"),
+      v.literal("abandoned"),
+    ),
+    /** Monthly amount in rand at checkout; every notification must match it. */
+    amount: v.number(),
+    mode: v.union(v.literal("sandbox"), v.literal("live")),
+    /** PayFast's subscription token, from the first successful payment. */
+    pfToken: v.optional(v.string()),
+    lastPaymentAt: v.optional(v.number()),
+    /** The plan applies until this time (last payment + one month + grace). */
+    paidUntil: v.optional(v.number()),
+    cancelledAt: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_user", ["userId", "createdAt"]),
+
+  /** Every payment notification received, kept for idempotency and audit. */
+  billingEvents: defineTable({
+    subscriptionId: v.optional(v.id("subscriptions")),
+    pfPaymentId: v.string(),
+    paymentStatus: v.string(),
+    amountGross: v.number(),
+    outcome: v.union(v.literal("applied"), v.literal("duplicate"), v.literal("rejected")),
+    reason: v.optional(v.string()),
+    at: v.number(),
+  })
+    .index("by_pf_payment", ["pfPaymentId", "paymentStatus"])
+    .index("by_subscription", ["subscriptionId", "at"]),
+
+  // ---------------------------------------------------------------- Phase 5: community gallery
+  /** A revision its owner offered to the public gallery; published only after moderation. */
+  gallerySubmissions: defineTable({
+    projectId: v.id("projects"),
+    revisionId: v.id("designRevisions"),
+    specificationId: v.id("designSpecifications"),
+    ownerId: v.id("users"),
+    ownerName: v.string(),
+    title: v.string(),
+    description: v.string(),
+    category: projectCategory,
+    allowRemix: v.boolean(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("published"),
+      v.literal("rejected"),
+      v.literal("withdrawn"),
+    ),
+    /** Snapshot at submission: the engine's validation status and measured size. */
+    validationStatus: v.string(),
+    sizeMm: v.array(v.number()),
+    remixCount: v.number(),
+    createdAt: v.number(),
+    decidedAt: v.optional(v.number()),
+    decidedBy: v.optional(v.id("users")),
+    rejectReason: v.optional(v.string()),
+  })
+    .index("by_status_created", ["status", "createdAt"])
+    .index("by_project", ["projectId", "createdAt"]),
 
   // ---------------------------------------------------------------- Phase 7: Train mode
   /** One drawing being recreated; its project holds the upload and the recreated IFC. */

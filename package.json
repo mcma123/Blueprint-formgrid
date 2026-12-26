@@ -23,6 +23,7 @@
     "smoke:agent": "tsx infrastructure/scripts/e2e-agent.ts",
     "smoke:assembly": "tsx infrastructure/scripts/e2e-assembly.ts",
     "smoke:collab": "tsx infrastructure/scripts/e2e-collab.ts",
+    "smoke:billing": "tsx infrastructure/scripts/e2e-billing.ts",
     "check:deploy": "tsx infrastructure/scripts/check-deploy-config.ts",
     "smoke:deploy": "tsx infrastructure/scripts/deploy-smoke.ts",
     "load:test": "tsx infrastructure/scripts/load-test.ts",

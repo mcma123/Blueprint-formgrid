@@ -32,8 +32,16 @@ type Env = {
   readonly CONVEX_SITE_URL: string;
   readonly AGENT_SECRET: string | undefined;
   readonly AGENT_URL: string | undefined;
+  readonly APP_URL: string | undefined;
   readonly LOCAL_STORAGE_URL: string | undefined;
   readonly OPS_USERNAMES: string | undefined;
+  readonly PAYFAST_MERCHANT_ID: string | undefined;
+  readonly PAYFAST_MERCHANT_KEY: string | undefined;
+  readonly PAYFAST_MODE: string | undefined;
+  readonly PAYFAST_NOTIFY_URL: string | undefined;
+  readonly PAYFAST_PASSPHRASE: string | undefined;
+  readonly PLAN_PRO_PRICE_ZAR: string | undefined;
+  readonly PLAN_TEAM_PRICE_ZAR: string | undefined;
   readonly S3_ACCESS_KEY_ID: string | undefined;
   readonly S3_BUCKET: string | undefined;
   readonly S3_ENDPOINT: string | undefined;

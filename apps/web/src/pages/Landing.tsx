@@ -56,6 +56,16 @@ function Nav() {
             </li>
           ))}
           <li>
+            <Link to="/gallery" className="label-tech text-[11px] text-white/80 hover:text-white">
+              Gallery
+            </Link>
+          </li>
+          <li>
+            <Link to="/pricing" className="label-tech text-[11px] text-white/80 hover:text-white">
+              Pricing
+            </Link>
+          </li>
+          <li>
             <Link to="/docs" className="label-tech text-[11px] text-white/80 hover:text-white">
               Documentation
             </Link>
@@ -473,8 +483,8 @@ const CAPABILITIES = [
     n: "06",
     icon: Users,
     title: "Community projects",
-    text: "Share designs and remix others. The gallery shows labelled demos until community publishing opens.",
-    status: "Phase 5",
+    text: "Publish a design to the moderated community gallery and remix others into your own projects.",
+    status: "Live",
   },
 ];
 
@@ -521,20 +531,31 @@ function CommunityPricing() {
             Remix, don't redraw.
           </h2>
           <p className="mt-4 max-w-[480px] text-[15px] leading-relaxed text-steel">
-            Public projects and community submissions open with collaboration in Phase 5. Until
-            then, the gallery holds labelled demos only, so nothing you see is presented as a user
-            submission.
+            Owners offer designs from the studio; a moderator checks each one before it appears in
+            the community gallery. The demos above stay labelled as demos.
           </p>
+          <Link
+            to="/gallery"
+            className="label-tech mt-6 inline-flex h-9 items-center border border-carbon px-4 text-[11px] hover:bg-carbon hover:text-white"
+          >
+            Open the community gallery
+          </Link>
         </div>
         <div id="pricing" className="bg-white p-10">
           <p className="label-tech text-[11px] text-active">05 · Pricing</p>
           <h2 className="mt-4 text-[40px] leading-[1.02] font-extrabold tracking-[-0.025em]">
-            Self-hosted preview.
+            Free, Pro and Team.
           </h2>
           <p className="mt-4 max-w-[480px] text-[15px] leading-relaxed text-steel">
-            FORMGRID currently runs on your own server with no charge. Plans and billing are only
-            added if and when they are needed (Phase 5).
+            Every plan runs the same engine pipeline; paid plans raise the usage limits. Billed
+            monthly in rand through PayFast, cancel any time.
           </p>
+          <Link
+            to="/pricing"
+            className="label-tech mt-6 inline-flex h-9 items-center border border-carbon px-4 text-[11px] hover:bg-carbon hover:text-white"
+          >
+            See plans and limits
+          </Link>
         </div>
       </div>
     </section>

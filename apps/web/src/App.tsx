@@ -34,6 +34,12 @@ const Recreation = lazy(() =>
   import("./pages/train/Recreation").then((m) => ({ default: m.Recreation })),
 );
 const Ops = lazy(() => import("./pages/Ops").then((m) => ({ default: m.Ops })));
+const Gallery = lazy(() => import("./pages/Gallery").then((m) => ({ default: m.Gallery })));
+const GalleryEntry = lazy(() =>
+  import("./pages/Gallery").then((m) => ({ default: m.GalleryEntry })),
+);
+const Pricing = lazy(() => import("./pages/Pricing").then((m) => ({ default: m.Pricing })));
+const Billing = lazy(() => import("./pages/Billing").then((m) => ({ default: m.Billing })));
 
 function RequireAuth() {
   const { isLoading, isAuthenticated } = useConvexAuth();
@@ -58,6 +64,9 @@ const router = createBrowserRouter([
       { path: "/signin", element: <SignIn /> },
       { path: "/docs", element: <Docs /> },
       { path: "/demo/:demoId", element: wait(<DemoProject />) },
+      { path: "/gallery", element: wait(<Gallery />) },
+      { path: "/gallery/:entryId", element: wait(<GalleryEntry />) },
+      { path: "/pricing", element: wait(<Pricing />) },
       {
         element: <RequireAuth />,
         children: [
@@ -65,6 +74,7 @@ const router = createBrowserRouter([
           { path: "/app/p/:projectId", element: wait(<Studio />) },
           { path: "/app/join/:token", element: <Join /> },
           { path: "/app/ops", element: wait(<Ops />) },
+          { path: "/app/billing", element: wait(<Billing />) },
           { path: "/app/train", element: wait(<TrainHome />) },
           { path: "/app/train/:projectId", element: wait(<Recreation />) },
         ],

@@ -361,6 +361,12 @@ export function Dashboard() {
           <Link to="/app/train" className="label-tech text-[10px] text-steel hover:text-active">
             Train
           </Link>
+          <Link to="/gallery" className="label-tech text-[10px] text-steel hover:text-active">
+            Gallery
+          </Link>
+          <Link to="/app/billing" className="label-tech text-[10px] text-steel hover:text-active">
+            Plan
+          </Link>
           <div className="ml-auto flex items-center gap-4">
             <span className="data text-[12px] text-steel">{viewer?.username ?? ""}</span>
             <Button variant="ghost" size="sm" onClick={() => void signOut()}>

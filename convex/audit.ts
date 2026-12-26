@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { appError, requireProject, requireUser } from "./permissions";
-import { RATE_LIMITS, usageSince, usernameOf } from "./lib/governance";
+import { limitsFor, planOf, usageSince, usernameOf } from "./lib/governance";
 
 /** Audit log (5.3.3): who changed access or state, when. Readable by project managers. */
 export const forProject = query({
@@ -64,14 +64,15 @@ export const myUsage = query({
     const totals: Record<string, number> = {};
     for (const k of kinds)
       totals[k] = (await usageSince(ctx, user._id, k, since)).reduce((a, e) => a + e.amount, 0);
+    const plan = await planOf(ctx, user._id);
     const limits = [];
-    for (const [k, rule] of Object.entries(RATE_LIMITS)) {
+    for (const [k, rule] of Object.entries(limitsFor(plan))) {
       const [max, windowMs] = rule!;
       const used = (
         await usageSince(ctx, user._id, k as (typeof kinds)[number], Date.now() - windowMs)
       ).length;
       limits.push({ kind: k, used, max, windowMinutes: Math.round(windowMs / 60_000) });
     }
-    return { days: 30, totals, limits };
+    return { days: 30, plan, totals, limits };
   },
 });

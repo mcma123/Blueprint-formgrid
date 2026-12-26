@@ -25,7 +25,7 @@
 | 2 | Parametric design & technical drawings | In progress | 2026-12-23 | | Exit gate complete. Open only: 2.7.11 (live explanation of a failing revision not yet exercised) |
 | 3 | Architectural BIM | In progress | 2026-12-25 | | Exit gate complete (prompt → IFC verified live). Open: 3.1.4 (Windmill, needs Docker), 3.4.5/3.7.2 (stairs, multi-storey: Phase 4) |
 | 4 | Advanced engineering workflows | In progress | 2026-12-25 | | Exit gate complete. Blocked: Apify (4.5.3, needs a token), live Neo4j (4.8.4–5, needs a server) |
-| 5 | Collaboration & commercial readiness | In progress | 2026-12-25 | | Exit gate complete. Open: community gallery/remix (5.2.4), billing (5.4.1) and pricing page (5.4.4) — no plans decided |
+| 5 | Collaboration & commercial readiness | In progress | 2026-12-26 | | Exit gate complete; community gallery done. Pending owner input: plan prices (5.4.4) and a PayFast sandbox merchant to verify checkout (5.4.1) |
 | 6 | Deployment & operations hardening | In progress | 2026-12-25 | | Prepared and verified natively on Linux (all smokes, 40-job load test, restore drill). Open: Docker builds and the VPS exit gate (no Docker here; deploy not yet authorised) |
 | 7 | Train mode: learn from existing blueprints | Complete | 2026-12-25 | | All items and exit gate ticked (synthetic/engine-made drawings; add real drawings to the held-out set) |
 | X | Cross-cutting (security, testing, docs) | Ongoing | | | |
@@ -654,8 +654,8 @@
   > "Shared with you" on the dashboard: invitations, links and org projects, with role and owner (browser-checked).
 - [x] 5.2.3 Project share links with permission levels
   > Viewer/reviewer links, 1–30 days, token shown once and stored only as SHA-256, revocable, /app/join route (backend, live and browser).
-- [ ] 5.2.4 Community gallery submissions and remix where permitted
-  > OPEN: no community gallery submissions or remix yet (the landing gallery shows labelled seeded projects).
+- [x] 5.2.4 Community gallery submissions and remix where permitted
+  > Owners offer validated revisions from the Share dialog (no imported files); operators publish or reject with a reason on /app/ops; /gallery and /gallery/:id are public (engine size, status, parameters, signed GLB preview); remix copies the spec into the remixer's own project and rebuilds it, only where allowed; withdraw any time (ADR-014; 2 backend tests; browser-checked live, remix rebuilt and validated by the engine).
 
 ### 5.3 Review & approval
 - [x] 5.3.1 Review workflow on revisions
@@ -667,13 +667,13 @@
 
 ### 5.4 Commercial features
 - [ ] 5.4.1 Billing integration (if required)
-  > OPEN: not required yet — no plans or payment provider decided; nothing billed or faked.
+  > PARTIAL: PayFast monthly subscriptions built from PayFast's own SDK rules (signed checkout, ITN with signature + merchant + amount + server confirmation, idempotent, signed API cancel); plans set usage limits (5 backend tests, 27 shared tests). Live: forged and unconfirmed notifications refused, tampered forms refused by the sandbox. PENDING: PayFast's shared sandbox merchant (10000100) rejects even its own README example, so acceptance of our checkout needs the owner's own sandbox merchant; a full payment also needs a public URL for /payfast/itn (VPS).
 - [x] 5.4.2 Usage metering (jobs, compute, storage)
   > `usageEvents`: messages, jobs, engine time and stored bytes per requesting user; "Your usage" panel (live: 3.7 s and 4.3 MB metered to the editor).
 - [x] 5.4.3 Rate limiting per user/org
   > Per-user windows (30 messages/min, 20 jobs/10 min, links, invitations) → RATE_LIMITED (backend + live).
 - [ ] 5.4.4 Pricing page wired to real plans
-  > OPEN: no pricing page — there are no real plans to wire it to.
+  > PARTIAL: /pricing shows Free, Pro and Team with their real limits from the server and starts PayFast checkout; /app/billing shows plan, usage and cancel (browser-checked). PENDING: the owner's Pro and Team prices (PLAN_PRO_PRICE_ZAR / PLAN_TEAM_PRICE_ZAR); until set they show "Price not set yet" and cannot be bought.
 
 ### 5.5 Production monitoring
 - [x] 5.5.1 Structured logging across services
@@ -905,3 +905,4 @@
 | 2026-12-25 | Phase 7 | Ticked 7.1.3–6, 7.2.1–4, 7.3.1–5 and all 4 exit-gate items. Partial: 7.1.1–2 (no PDF). Open: 7.2.5 mechanical drawings | Claude |
 | 2026-12-25 | Phase 7 | Ticked 7.1.1, 7.1.2 (PDF: vector + scanned, title-block scale, openings) and 7.2.5 (DXF part drawings → CAD parts); org-shared example library. Phase 7 complete | Claude |
 | 2026-12-25 | Phase 4 | Ticked 4.2.5 (sweep: bent rod) and 4.9.1 (DXF outline import, studio "Import as part", same-project source checks). Blocked: 4.5.3 Apify, 4.8.4–5 live Neo4j | Claude |
+| 2026-12-26 | Phase 5 | Ticked 5.2.4 (community gallery: offer, moderate, publish, remix). Partial: 5.4.1 PayFast billing (needs own sandbox merchant), 5.4.4 pricing page (needs prices) | Claude |

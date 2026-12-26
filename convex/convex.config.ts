@@ -23,6 +23,18 @@ const app = defineApp({
     SIGNED_URL_TTL_SECONDS: optional,
     /** Phase 5: comma-separated usernames who may open the operations dashboard. */
     OPS_USERNAMES: optional,
+    /** Phase 5 billing (PayFast): "sandbox" or "live"; unset means billing is off. */
+    PAYFAST_MODE: optional,
+    PAYFAST_MERCHANT_ID: optional,
+    PAYFAST_MERCHANT_KEY: optional,
+    PAYFAST_PASSPHRASE: optional,
+    /** Overrides the notification URL (default: this deployment's site URL + /payfast/itn). */
+    PAYFAST_NOTIFY_URL: optional,
+    /** Monthly prices in rand; a plan without a price is shown but cannot be bought. */
+    PLAN_PRO_PRICE_ZAR: optional,
+    PLAN_TEAM_PRICE_ZAR: optional,
+    /** The web app's origin, for PayFast's return and cancel links. */
+    APP_URL: optional,
   },
 });
 app.use(auth);

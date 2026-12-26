@@ -707,6 +707,170 @@ async function collabChecks() {
   } else check("operator account exists (run pnpm smoke:collab first)", false);
 }
 
+async function typeInput(label: string, value: string) {
+  const ok = await evaluate<boolean>(`(() => {
+    const el = document.querySelector('input[aria-label=${JSON.stringify(label)}]');
+    if (!el) return false;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  if (!ok) throw new Error(`input "${label}" not found`);
+}
+
+/** Signs the browser in as the given account (tokens from the Convex auth API). */
+async function useSession(username: string, password: string): Promise<boolean> {
+  const r = await new ConvexHttpClient(convexUrl).mutation(api.auth.signInWithUsernamePassword, {
+    username,
+    password,
+  });
+  if (r.status !== "complete") return false;
+  const ns = convexUrl.replace(/[^a-zA-Z0-9]/g, "");
+  await evaluate(`localStorage.setItem(${JSON.stringify(`__convexAuthJWT_${ns}`)}, ${JSON.stringify(r.tokens.accessToken)});
+    localStorage.setItem(${JSON.stringify(`__convexAuthRefreshToken_${ns}`)}, ${JSON.stringify(r.tokens.refreshToken)}); true`);
+  return true;
+}
+
+/** Phase 5 (5.2.4, 5.4.1, 5.4.4): pricing → PayFast hand-off, billing, gallery publish → moderate → remix. */
+async function commercialChecks() {
+  await cdp("Page.navigate", { url: `${webUrl}/pricing` });
+  check(
+    "pricing page lists Free, Pro and Team with limits",
+    await waitFor(
+      `['free','pro','team'].every((p) => document.querySelector('[data-testid=plan-' + p + ']')) && /Engine builds/.test(document.body.innerText)`,
+      20000,
+    ),
+  );
+  const pricing = await text();
+  check(
+    "only plans with a configured price can be bought; test mode is labelled",
+    /Price not set yet/.test(pricing) && /\/ month/.test(pricing) && /Test mode/.test(pricing),
+  );
+  await sleep(600);
+  await shot("60-pricing");
+  await clickButton("Choose Pro");
+  check(
+    "Choose Pro posts the signed checkout to PayFast's sandbox",
+    await waitFor(`location.host === "sandbox.payfast.co.za"`, 30000),
+  );
+  const pf = (await text()).replace(/\s+/g, " ").slice(0, 200);
+  console.log(`NOTE  PayFast sandbox answered: ${pf}`);
+  await sleep(800);
+  await shot("61-payfast-sandbox");
+
+  await cdp("Page.navigate", { url: `${webUrl}/app/billing` });
+  check(
+    "billing page: still Free, the checkout waiting for PayFast, limits shown",
+    await waitFor(
+      `/free/i.test(document.querySelector('[data-testid=current-plan]')?.textContent ?? '') && /Waiting for PayFast/.test(document.body.innerText) && /per 1 min/.test(document.body.innerText)`,
+      20000,
+    ),
+  );
+  await shot("62-billing");
+  await clickButton("Discard");
+  check(
+    "an unpaid checkout can be discarded",
+    await waitFor(`!/Waiting for PayFast/.test(document.body.innerText)`, 15000),
+  );
+
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${projectId}` });
+  await waitFor(`document.querySelector('nav[aria-label="Workspace modes"]')`, 45000);
+  await clickButton("Share");
+  await waitFor(`document.querySelector('[data-testid=gallery-publish]')`, 15000);
+  await typeInput("Gallery title", `Pi enclosure ${suffix}`);
+  await typeInput(
+    "Gallery description",
+    "Open-top case with vents, built and measured by the engine.",
+  );
+  await clickButton("Offer to the gallery");
+  check(
+    "the owner offers the design; it waits for a moderator",
+    await waitFor(`/waiting for a moderator/.test(document.body.innerText)`, 15000),
+  );
+  await sleep(500);
+  await shot("63-gallery-offer");
+  await evaluate(`document.querySelector('dialog[open]')?.close(); true`);
+
+  await cdp("Page.navigate", { url: `${webUrl}/gallery` });
+  await waitFor(`/Community gallery/.test(document.body.innerText)`, 20000);
+  check("a pending entry is not public", !(await text()).includes(`Pi enclosure ${suffix}`));
+
+  const opsFile = ".data/ops-check.json";
+  if (!existsSync(opsFile))
+    return check("operator account exists (run pnpm smoke:collab first)", false);
+  const op = JSON.parse(readFileSync(opsFile, "utf8"));
+  if (!(await useSession(op.username, op.password))) return check("operator signs in", false);
+  await cdp("Page.navigate", { url: `${webUrl}/app/ops` });
+  check(
+    "the operator sees the entry in moderation",
+    await waitFor(
+      `/Pi enclosure ${suffix}/.test(document.querySelector('[data-testid=moderation]')?.innerText ?? '')`,
+      20000,
+    ),
+  );
+  await shot("64-moderation");
+  await evaluate(`(() => {
+    const li = [...document.querySelectorAll('[data-testid=moderation] li')].find((l) => l.innerText.includes(${JSON.stringify(`Pi enclosure ${suffix}`)}));
+    [...li.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Publish').click(); return true;
+  })()`);
+  check(
+    "publishing removes it from the queue",
+    await waitFor(
+      `!/Pi enclosure ${suffix}/.test(document.querySelector('[data-testid=moderation]')?.innerText ?? '')`,
+      15000,
+    ),
+  );
+
+  await cdp("Page.navigate", { url: `${webUrl}/gallery` });
+  check(
+    "the published entry appears in the public gallery with engine measurements",
+    await waitFor(
+      `/Pi enclosure ${suffix}/.test(document.body.innerText) && /\\d+ × \\d+ × \\d+ mm · Geometry validated by the engine/.test(document.body.innerText)`,
+      20000,
+    ),
+  );
+  await sleep(600);
+  await shot("65-gallery");
+  await evaluate(`(() => {
+    const card = [...document.querySelectorAll('[data-testid=gallery-entry]')].find((c) => c.innerText.includes(${JSON.stringify(`Pi enclosure ${suffix}`)}));
+    card.querySelector('a').click(); return true;
+  })()`);
+  check(
+    "the entry page renders the published 3D preview",
+    await waitFor(
+      `location.pathname.startsWith('/gallery/') && document.querySelector('canvas')`,
+      45000,
+    ),
+  );
+  await sleep(2500);
+  await shot("66-gallery-entry");
+  await clickButton("Remix into my project");
+  check(
+    "remix opens a new project of the remixer's own",
+    await waitFor(
+      `location.pathname.startsWith('/app/p/') && !location.pathname.endsWith(${JSON.stringify(projectId)})`,
+      30000,
+    ),
+  );
+  const remixId = await evaluate<string>(`location.pathname.split('/').pop()`);
+  let rebuilt = false;
+  const opClient = new ConvexHttpClient(convexUrl);
+  const opr = await opClient.mutation(api.auth.signInWithUsernamePassword, op);
+  if (opr.status === "complete") opClient.setAuth(opr.tokens.accessToken);
+  for (let i = 0; i < 120 && !rebuilt; i++) {
+    const r = await opClient.query(api.revisions.listForProject, {
+      projectId: remixId as Id<"projects">,
+    });
+    rebuilt = r[0]?.validationStatus === "geometry_validated";
+    if (!rebuilt) await sleep(1000);
+  }
+  check("the remix is rebuilt and validated by the engine in the new project", rebuilt);
+  await sleep(1500);
+  await shot("67-remix");
+  await useSession(uiUser.username, uiUser.password);
+}
+
 /** Phase 4 (4.9.1): a STEP attachment in the chat is imported as a part from the studio. */
 async function importChecks() {
   if (process.env.SKIP_AI === "1") return;
@@ -1005,12 +1169,17 @@ try {
   await sleep(600);
   await shot("06-parts");
 
-  await buildingChecks();
-  await assemblyChecks();
-  await trainChecks();
-  await trainPartChecks();
-  await importChecks();
-  await collabChecks();
+  if (process.env.UI_ONLY === "commercial") {
+    await commercialChecks();
+  } else {
+    await buildingChecks();
+    await assemblyChecks();
+    await trainChecks();
+    await trainPartChecks();
+    await importChecks();
+    await collabChecks();
+    await commercialChecks();
+  }
 
   check("no uncaught page exceptions", errors.length === 0, errors.slice(0, 3).join(" | "));
   if (recovered.length)

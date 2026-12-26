@@ -1,4 +1,6 @@
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { Link } from "react-router";
 import { api } from "../../../../convex/_generated/api";
 import { Wordmark } from "../components/brand/Wordmark";
@@ -139,6 +141,70 @@ function Dashboard() {
   );
 }
 
+/** Community gallery moderation (5.2.4): publish or reject offered designs. */
+function Moderation() {
+  const queue = useQuery(api.gallery.moderationQueue);
+  const moderate = useMutation(api.gallery.moderate);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const decide = async (id: Id<"gallerySubmissions">, decision: "publish" | "reject") => {
+    setErr(null);
+    try {
+      await moderate({
+        submissionId: id,
+        decision,
+        ...(decision === "reject" ? { reason: reasons[id] ?? "" } : {}),
+      });
+    } catch (e) {
+      setErr(errorText(e).message);
+    }
+  };
+  if (!queue) return null;
+  return (
+    <section className="mx-auto max-w-[1200px] px-6 pt-8" data-testid="moderation">
+      <h2 className="label-tech text-[10.5px] text-steel">Gallery moderation</h2>
+      {queue.length === 0 ? (
+        <p className="mt-2 text-[13px] text-steel">Nothing is waiting.</p>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {queue.map((s) => (
+            <li key={s.id} className="border border-line bg-white p-3 text-[13px]">
+              <p>
+                <b>{s.title}</b> by {s.ownerName} · {s.category.replace(/_/g, " ")} ·{" "}
+                <span className="data">{s.sizeMm.join(" × ")} mm</span> · {s.validationStatus}
+                {s.allowRemix ? " · remix allowed" : ""}
+              </p>
+              {s.description && <p className="mt-1 text-steel">{s.description}</p>}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => void decide(s.id, "publish")}
+                  className="label-tech h-7 border border-ok px-3 text-[10px] text-ok hover:bg-ok/10"
+                >
+                  Publish
+                </button>
+                <input
+                  aria-label={`Reason for rejecting ${s.title}`}
+                  placeholder="Reason (needed to reject)"
+                  value={reasons[s.id] ?? ""}
+                  onChange={(e) => setReasons({ ...reasons, [s.id]: e.target.value })}
+                  className="h-7 min-w-[240px] border border-line px-2 text-[12px]"
+                />
+                <button
+                  onClick={() => void decide(s.id, "reject")}
+                  className="label-tech h-7 border border-err px-3 text-[10px] text-err hover:bg-err/10"
+                >
+                  Reject
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {err && <p className="mt-2 text-[12px] text-err">{err}</p>}
+    </section>
+  );
+}
+
 /** Operations dashboard (5.5): live metrics, alerts, workers and grouped errors; operators only. */
 export function Ops() {
   return (
@@ -152,6 +218,7 @@ export function Ops() {
         </div>
       </header>
       <Guard>
+        <Moderation />
         <Dashboard />
       </Guard>
     </div>

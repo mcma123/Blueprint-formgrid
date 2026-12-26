@@ -11,7 +11,7 @@ import { recordError } from "./lib/errors";
  * cron (state changes recorded and logged), grouped errors, and worker heartbeats. Only the
  * operators named in OPS_USERNAMES can read it; nothing here exposes project contents.
  */
-async function requireOperator(ctx: QueryCtx) {
+export async function requireOperator(ctx: QueryCtx) {
   const user = await requireUser(ctx);
   const names = (env.OPS_USERNAMES ?? "")
     .split(",")

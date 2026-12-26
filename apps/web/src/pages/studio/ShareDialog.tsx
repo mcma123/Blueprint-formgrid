@@ -297,6 +297,7 @@ export function ShareDialog({
                       ))}
                     </Select>
                   </div>
+                  <GalleryPublish projectId={projectId} />
                 </>
               )}
             </>
@@ -305,5 +306,109 @@ export function ShareDialog({
         </div>
       )}
     </Dialog>
+  );
+}
+
+const ENTRY_STATUS: Record<string, string> = {
+  pending: "waiting for a moderator",
+  published: "published",
+  rejected: "not accepted",
+  withdrawn: "withdrawn",
+};
+
+/** Community gallery (5.2.4): offer the current revision, see its status, withdraw it. */
+function GalleryPublish({ projectId }: { projectId: Id<"projects"> }) {
+  const entries = useQuery(api.gallery.forProject, { projectId });
+  const submit = useMutation(api.gallery.submit);
+  const withdraw = useMutation(api.gallery.withdraw);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [allowRemix, setAllowRemix] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const live = entries?.find((e) => e.status === "pending" || e.status === "published");
+  const last = entries?.[0];
+  const run = async (f: () => Promise<unknown>) => {
+    setErr(null);
+    try {
+      await f();
+    } catch (e) {
+      setErr(errorText(e).message);
+    }
+  };
+  return (
+    <div
+      className="space-y-2 border-t border-[var(--ws-border)] pt-3"
+      data-testid="gallery-publish"
+    >
+      <Label>Community gallery</Label>
+      {live ? (
+        <div className="flex items-center justify-between gap-2 text-[12px]">
+          <span>
+            "{live.title}" is {ENTRY_STATUS[live.status]}.{" "}
+            {live.status === "published" && (
+              <a href={`/gallery/${live.id}`} className="text-[var(--ws-accent)] hover:underline">
+                View
+              </a>
+            )}
+          </span>
+          <Button
+            size="sm"
+            variant="wsGhost"
+            onClick={() => void run(() => withdraw({ submissionId: live.id }))}
+          >
+            Withdraw
+          </Button>
+        </div>
+      ) : (
+        <>
+          {last?.status === "rejected" && (
+            <p className="text-[12px] text-[var(--ws-muted)]">
+              The last entry was not accepted{last.rejectReason ? `: ${last.rejectReason}` : "."}
+            </p>
+          )}
+          <p className="text-[12px] text-[var(--ws-muted)]">
+            Offers the current revision. A moderator checks it before anyone else sees it. Designs
+            built from imported files cannot be published.
+          </p>
+          <Input
+            aria-label="Gallery title"
+            placeholder="Title"
+            value={title}
+            maxLength={80}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <Input
+            aria-label="Gallery description"
+            placeholder="Short description (optional)"
+            value={description}
+            maxLength={500}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+          <label className="flex items-center gap-2 text-[12px]">
+            <input
+              type="checkbox"
+              checked={allowRemix}
+              onChange={(e) => setAllowRemix(e.target.checked)}
+            />
+            Let others remix it into their own projects
+          </label>
+          <Button
+            size="sm"
+            variant="ws"
+            disabled={title.trim().length < 3}
+            onClick={() =>
+              void run(async () => {
+                await submit({ projectId, title, description, allowRemix });
+                setTitle("");
+                setDescription("");
+              })
+            }
+          >
+            Offer to the gallery
+          </Button>
+        </>
+      )}
+      {err && <p className="text-[12px] text-err">{err}</p>}
+    </div>
   );
 }

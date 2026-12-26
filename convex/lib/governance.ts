@@ -1,3 +1,4 @@
+import { PLANS, type PlanId } from "@formgrid/shared";
 import { components } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -23,13 +24,43 @@ export async function audit(
 
 export type UsageKind = Doc<"usageEvents">["kind"];
 
-/** Per-user limits: [max events, window ms]. Counts are of usage events in the window. */
-export const RATE_LIMITS: Partial<Record<UsageKind, [number, number]>> = {
-  message: [30, 60_000],
-  job: [20, 10 * 60_000],
-  share_link: [10, 60 * 60_000],
-  invite: [30, 60 * 60_000],
-};
+/** Per-user limits for a plan: [max events, window ms]. Counts are of usage events in the window. */
+export function limitsFor(plan: PlanId): Partial<Record<UsageKind, [number, number]>> {
+  const l = PLANS[plan].limits;
+  return {
+    message: [l.messagesPerMinute, 60_000],
+    job: [l.jobsPer10Minutes, 10 * 60_000],
+    share_link: [l.shareLinksPerHour, 60 * 60_000],
+    invite: [l.invitesPerHour, 60 * 60_000],
+  };
+}
+
+/** The free plan's limits (what every account had before plans existed). */
+export const RATE_LIMITS = limitsFor("free");
+
+/**
+ * The plan that applies to a user now: a paid subscription that is active, or cancelled but
+ * still inside the month already paid for. Team wins over Pro; otherwise Free.
+ */
+export async function planOf(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+  now = Date.now(),
+): Promise<PlanId> {
+  const subs = await ctx.db
+    .query("subscriptions")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .take(20);
+  let plan: PlanId = "free";
+  for (const s of subs) {
+    if ((s.status === "active" || s.status === "cancelled") && (s.paidUntil ?? 0) > now) {
+      if (s.plan === "team") return "team";
+      plan = "pro";
+    }
+  }
+  return plan;
+}
 
 export async function usageSince(
   ctx: QueryCtx,
@@ -51,7 +82,7 @@ export async function meter(
   opts: { projectId?: Id<"projects">; amount?: number; limit?: boolean } = {},
 ): Promise<void> {
   const now = Date.now();
-  const rule = RATE_LIMITS[kind];
+  const rule = limitsFor(await planOf(ctx, userId, now))[kind];
   if (rule && opts.limit !== false) {
     const [max, windowMs] = rule;
     const used = (await usageSince(ctx, userId, kind, now - windowMs)).length;
