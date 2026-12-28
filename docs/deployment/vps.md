@@ -14,7 +14,8 @@ Use this when the Convex backend runs on Convex cloud (project `formgrid`, deplo
    calls it) and `FILES_HOST` (SeaweedFS S3; signed downloads).
 2. **DokPloy:** Create Service → **Compose** (not Application: there is no root `Dockerfile`) →
    provider GitHub, repository `Blueprint-formgrid`, branch `main`, **Compose Path**
-   `./infrastructure/dokploy/docker-compose.cloud.yml`.
+   `./infrastructure/dokploy/docker-compose.cloud.yml` (Save; the default `./docker-compose.yml`
+   gives "Compose file not found").
 3. **Environment** (DokPloy → Environment; written to `.env`, never committed):
    - `CONVEX_URL=https://cheery-possum-752.convex.cloud`
    - `WORKER_SECRET`, `AGENT_SECRET`: the same values as on the Convex deployment
@@ -23,8 +24,10 @@ Use this when the Convex backend runs on Convex cloud (project `formgrid`, deplo
    - `APP_HOST`, `AGENT_HOST`, `FILES_HOST`, `SEAWEEDFS_IMAGE` (a pinned chrislusf/seaweedfs tag)
    - `STORAGE_BACKEND=s3`, `S3_ENDPOINT=http://seaweedfs:8333`, `S3_BUCKET`, `S3_REGION`,
      `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
-4. **File mount:** `../files/seaweedfs-s3.json` from `infrastructure/compose/seaweedfs-s3.json.example`
-   with the same S3 keys (DokPloy → Advanced → Mounts).
+4. **File mount:** DokPloy → Advanced → Mounts → File Mount, file path `seaweedfs-s3.json`, content
+   from `infrastructure/compose/seaweedfs-s3.json.example` with the same S3 keys. DokPloy keeps it
+   in `files/` beside the cloned code; the compose file (two folders down) reads it as
+   `../../../files/seaweedfs-s3.json`.
 5. **Deploy.** Then point the Convex cloud deployment at the VPS:
    `npx convex env set AGENT_URL https://$AGENT_HOST`, `STORAGE_BACKEND s3`,
    `S3_ENDPOINT https://$FILES_HOST`, the same `S3_BUCKET`/`S3_REGION`/`S3_ACCESS_KEY_ID`/
@@ -55,8 +58,9 @@ Traefik in DokPloy obtains Let's Encrypt certificates for them (`certResolver=le
    for the workers, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and the
    model key for the agent (`OPENROUTER_API_KEY` or another provider with `AGENT_MODEL`).
    Never commit any of these.
-3. File mount: `../files/seaweedfs-s3.json` from `infrastructure/compose/seaweedfs-s3.json.example`
-   with the same S3 keys (DokPloy docs: volumes go under `../files/`, not absolute paths).
+3. File mount: file path `seaweedfs-s3.json` (read by the compose file as
+   `../../../files/seaweedfs-s3.json`, since DokPloy keeps mounts in `files/` beside the cloned code)
+   from `infrastructure/compose/seaweedfs-s3.json.example` with the same S3 keys.
 4. Deploy. DokPloy builds the four images (web, agent, cad-worker, bim-worker) on the VPS.
    The CAD image fetches the 164 MB SolidCraft engine once at build time.
 

@@ -55,7 +55,7 @@ services:
     # S3-compatible object store. Browsers reach objects only through short-lived signed URLs.
     image: ${SEAWEEDFS_IMAGE:?set SEAWEEDFS_IMAGE to a pinned chrislusf/seaweedfs tag}
     command: server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
-    volumes: [seaweed-data:/data, ../files/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro]
+    volumes: [seaweed-data:/data, ../../../files/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro]
     expose: ["8333"]
     networks: [internal, dokploy-network]
     deploy: { resources: { limits: { cpus: "0.5", memory: 1g } } }
