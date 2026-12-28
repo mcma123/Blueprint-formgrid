@@ -41,8 +41,12 @@ const WORKERS = ["agent", "cad-worker", "bim-worker"];
 
 for (const [file, prod] of [
   ["infrastructure/dokploy/docker-compose.yml", true],
+  ["infrastructure/dokploy/docker-compose.cloud.yml", true],
   ["infrastructure/compose/docker-compose.yml", false],
 ] as const) {
+  // With Convex cloud the backend runs elsewhere and must call the agent over the internet, so
+  // that variant (only) routes the agent; it stays HTTPS-only and bearer-protected.
+  const cloud = file.endsWith(".cloud.yml");
   const text = readFileSync(join(root, file), "utf8");
   let doc: { services: Record<string, Service> };
   try {
@@ -54,7 +58,7 @@ for (const [file, prod] of [
   check(Boolean(doc?.services), `${file} parses`, `${Object.keys(doc.services).length} services`);
   const dir = join(root, file, "..");
   for (const [name, s] of Object.entries(doc.services)) {
-    const tag = `${file.split("/")[1]}:${name}`;
+    const tag = `${file.split("/")[1]}${cloud ? "-cloud" : ""}:${name}`;
     if (s.build) {
       const df = join(dir, s.build.context, s.build.dockerfile);
       check(existsSync(df), `${tag} builds from an existing Dockerfile`, s.build.dockerfile);
@@ -82,7 +86,9 @@ for (const [file, prod] of [
     const labels = s.labels ?? [];
     const routed = labels.includes("traefik.enable=true");
     if (WORKERS.includes(name)) {
-      check(!routed && !s.ports, `${tag} is never exposed (dials out / internal only)`);
+      if (cloud && name === "agent")
+        check(routed && !s.ports, `${tag} is routed only through Traefik (HTTPS, bearer secret)`);
+      else check(!routed && !s.ports, `${tag} is never exposed (dials out / internal only)`);
       check(
         s.read_only === true && (s.cap_drop ?? []).includes("ALL"),
         `${tag} runs read-only with no capabilities`,

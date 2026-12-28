@@ -1,0 +1,112 @@
+# FORMGRID on the VPS with DokPloy, backend on Convex cloud (ADR-012 addendum, 2026-12-28).
+# Same conventions as docker-compose.yml (Traefik over `dokploy-network`, HTTPS via `websecure` +
+# `letsencrypt`, settings from the `.env` DokPloy writes, named volumes, no host ports), minus the
+# self-hosted Convex service: the web app and the workers talk to the Convex cloud deployment in
+# CONVEX_URL. Convex cloud must reach two services over the internet, so they get HTTPS hosts:
+#   - agent  (AGENT_HOST): every request needs the AGENT_SECRET bearer token, except /health;
+#   - files  (FILES_HOST): SeaweedFS S3, reached only with signed requests / short-lived URLs.
+# In DokPloy: Compose → this repository → compose path infrastructure/dokploy/docker-compose.cloud.yml
+name: formgrid
+
+x-service: &service
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+  security_opt: ["no-new-privileges:true"]
+
+x-worker: &worker
+  <<: *service
+  env_file: [.env]
+  read_only: true
+  cap_drop: [ALL]
+  networks: [internal]
+
+services:
+  seaweedfs:
+    <<: *service
+    # S3-compatible object store. Browsers and Convex reach objects only through signed URLs.
+    image: ${SEAWEEDFS_IMAGE:?set SEAWEEDFS_IMAGE to a pinned chrislusf/seaweedfs tag}
+    command: server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
+    volumes: [seaweed-data:/data, ../files/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro]
+    expose: ["8333"]
+    networks: [internal, dokploy-network]
+    deploy: { resources: { limits: { cpus: "0.5", memory: 1g } } }
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.formgrid-files.rule=Host(`${FILES_HOST:?set FILES_HOST}`)
+      - traefik.http.routers.formgrid-files.entrypoints=websecure
+      - traefik.http.routers.formgrid-files.tls.certResolver=letsencrypt
+      - traefik.http.services.formgrid-files.loadbalancer.server.port=8333
+
+  agent:
+    <<: *worker
+    build: { context: ../.., dockerfile: infrastructure/docker/node-service.Dockerfile, args: { APP: agent } }
+    environment:
+      - "AGENT_PORT=3400"
+      - "MASTRA_TELEMETRY_DISABLED=1"
+      - "AGENT_BIND=0.0.0.0"
+    expose: ["3400"]
+    tmpfs: ["/tmp:size=64m"]
+    # Routed so Convex cloud can call it; the bearer secret guards every model endpoint.
+    networks: [internal, dokploy-network]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3400/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy: { resources: { limits: { cpus: "0.5", memory: 768m } } }
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.formgrid-agent.rule=Host(`${AGENT_HOST:?set AGENT_HOST}`)
+      - traefik.http.routers.formgrid-agent.entrypoints=websecure
+      - traefik.http.routers.formgrid-agent.tls.certResolver=letsencrypt
+      - traefik.http.services.formgrid-agent.loadbalancer.server.port=3400
+
+  cad-worker:
+    <<: *worker
+    build: { context: ../.., dockerfile: infrastructure/docker/cad-worker.Dockerfile }
+    # Dials out to Convex cloud (CONVEX_URL in .env); never exposed.
+    environment:
+      - "CAD_CONCURRENCY=${CAD_CONCURRENCY:-2}"
+    volumes: [cad-work:/work]
+    tmpfs: ["/tmp:size=1g"]
+    deploy: { resources: { limits: { cpus: "2.0", memory: 3g } } }
+
+  bim-worker:
+    <<: *worker
+    build: { context: ../.., dockerfile: infrastructure/docker/bim-worker.Dockerfile }
+    environment:
+      - "BIM_CONCURRENCY=${BIM_CONCURRENCY:-1}"
+    volumes: [bim-work:/work]
+    tmpfs: ["/tmp:size=512m"]
+    deploy: { resources: { limits: { cpus: "1.0", memory: 2g } } }
+
+  web:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/web.Dockerfile
+      args: { VITE_CONVEX_URL: "${CONVEX_URL:?set CONVEX_URL to the Convex cloud deployment URL}" }
+    read_only: true
+    tmpfs: ["/tmp:size=32m"]
+    expose: ["8080"]
+    networks: [dokploy-network]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"], interval: 30s, timeout: 5s, retries: 3 }
+    deploy: { resources: { limits: { cpus: "0.25", memory: 128m } } }
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.formgrid-web.rule=Host(`${APP_HOST:?set APP_HOST}`)
+      - traefik.http.routers.formgrid-web.entrypoints=websecure
+      - traefik.http.routers.formgrid-web.tls.certResolver=letsencrypt
+      - traefik.http.services.formgrid-web.loadbalancer.server.port=8080
+
+networks:
+  internal: {}
+  dokploy-network: { external: true }
+
+volumes:
+  seaweed-data:
+  cad-work:
+  bim-work:

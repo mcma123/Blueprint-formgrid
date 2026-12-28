@@ -5,6 +5,37 @@ Traefik). **Status: prepared, not yet deployed.** Every step below either reuses
 was run during Phase 6 (see `operations.md`) or is taken from the DokPloy / Convex self-hosting
 docs cited inline; anything marked _(confirm on the VPS)_ could not be run without Docker.
 
+## Option A (current): backend on Convex cloud
+
+Use this when the Convex backend runs on Convex cloud (project `formgrid`, deployment
+`cheery-possum-752`). The VPS runs the web app, the agent, the CAD/BIM workers and file storage.
+
+1. **DNS:** three A records to the VPS IP: `APP_HOST` (web), `AGENT_HOST` (agent; Convex cloud
+   calls it) and `FILES_HOST` (SeaweedFS S3; signed downloads).
+2. **DokPloy:** Create Service → **Compose** (not Application: there is no root `Dockerfile`) →
+   provider GitHub, repository `Blueprint-formgrid`, branch `main`, **Compose Path**
+   `./infrastructure/dokploy/docker-compose.cloud.yml`.
+3. **Environment** (DokPloy → Environment; written to `.env`, never committed):
+   - `CONVEX_URL=https://cheery-possum-752.convex.cloud`
+   - `WORKER_SECRET`, `AGENT_SECRET`: the same values as on the Convex deployment
+     (`npx convex env list --include-values` on your machine).
+   - `OPENROUTER_API_KEY`, `AGENT_MODEL=openrouter/deepseek/deepseek-v4.1-flash-1214`
+   - `APP_HOST`, `AGENT_HOST`, `FILES_HOST`, `SEAWEEDFS_IMAGE` (a pinned chrislusf/seaweedfs tag)
+   - `STORAGE_BACKEND=s3`, `S3_ENDPOINT=http://seaweedfs:8333`, `S3_BUCKET`, `S3_REGION`,
+     `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
+4. **File mount:** `../files/seaweedfs-s3.json` from `infrastructure/compose/seaweedfs-s3.json.example`
+   with the same S3 keys (DokPloy → Advanced → Mounts).
+5. **Deploy.** Then point the Convex cloud deployment at the VPS:
+   `npx convex env set AGENT_URL https://$AGENT_HOST`, `STORAGE_BACKEND s3`,
+   `S3_ENDPOINT https://$FILES_HOST`, the same `S3_BUCKET`/`S3_REGION`/`S3_ACCESS_KEY_ID`/
+   `S3_SECRET_ACCESS_KEY`, `APP_URL https://$APP_HOST`; remove `LOCAL_STORAGE_URL`.
+6. **Check:** `https://$APP_HOST` loads; `/app/ops` shows both workers alive.
+
+Files stored on the development machine are not copied to the VPS; their download links stop
+working once storage points at SeaweedFS.
+
+## Option B: self-hosted Convex on the VPS
+
 ## 1. DNS
 
 Four A records to the VPS IP: `APP_HOST` (web), `CONVEX_API_HOST` (Convex API, 3210),
