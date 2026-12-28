@@ -7,12 +7,15 @@ providers = ["node"]
 [variables]
 # Nixpacks offers Node up to 23; the code needs >= 22.13 (.nvmrc says 24 for local work).
 NIXPACKS_NODE_VERSION = "22"
+# The Convex deployment the browser connects to (public client URL, not a secret), baked into
+# the bundle at build time. A VITE_CONVEX_URL set in DokPloy's Environment takes priority.
+VITE_CONVEX_URL = "https://cheery-possum-752.convex.cloud"
 
 [phases.install]
 cmds = ["corepack enable", "corepack prepare pnpm@10.17.1 --activate", "pnpm install --frozen-lockfile"]
 
 [phases.build]
-# VITE_CONVEX_URL (DokPloy Environment) is baked into the bundle here.
+# VITE_CONVEX_URL (above, or DokPloy Environment) is baked into the bundle here.
 cmds = ["test -n \"$VITE_CONVEX_URL\" || (echo 'Set VITE_CONVEX_URL in DokPloy Environment' && exit 1)", "cd apps/web && ../../node_modules/.bin/vite build"]
 
 [start]
