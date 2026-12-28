@@ -13,6 +13,7 @@ import {
   PanelBottom,
   PanelLeft,
   PanelRight,
+  PencilRuler,
   Ruler,
   Scan,
   Scissors,
@@ -33,7 +34,10 @@ import {
   type ViewPreset,
   type ViewerColors,
 } from "../../components/viewer/ModelViewer";
+import type { ComponentEdit } from "@formgrid/design-schema";
+import { EditHandles } from "../../components/viewer/EditHandles";
 import { CATEGORY_LABEL } from "../../lib/format";
+import { errorText } from "../../lib/errors";
 import { cn } from "../../lib/cn";
 import { ChatPanel } from "./ChatPanel";
 import { ParametersPanel } from "./ParametersPanel";
@@ -51,6 +55,19 @@ import { BuildingProperties } from "./BuildingProperties";
 import { BomView } from "./BomView";
 import { AssemblyView } from "./AssemblyView";
 import { useSignedUrl } from "./useDownload";
+import { useEditHistory } from "./useEditHistory";
+import { ApplyBar } from "./ApplyBar";
+import { PartEditPanel } from "./PartEditPanel";
+import {
+  componentForBody,
+  describeEdit,
+  editTargetFor,
+  mergeEdit,
+  parseSpec,
+  previewBox,
+  previewSpec,
+} from "./canvasModel";
+import { flattenRecipe, resolveMechanicalComponents } from "@formgrid/design-schema";
 import type { StoredSpec } from "./types";
 
 type Theme = "dark" | "light" | "blueprint";
@@ -113,6 +130,8 @@ const VIEWER_COLORS: Record<Theme, ViewerColors> = {
   },
 };
 
+const NO_EDITS: ComponentEdit[] = [];
+
 export function Studio() {
   const { projectId: rawId } = useParams();
   const projectId = rawId as Id<"projects">;
@@ -169,6 +188,72 @@ export function Studio() {
     [measureMode],
   );
   const measured = measureResult(measurePoints, measureMode);
+
+  // Canvas editing (Phase 8): pending edits of the current revision, applied as one batch.
+  const baseSpec = useMemo(
+    () => (revision?.specification ? parseSpec(revision.specification.spec) : null),
+    [revision?.specification],
+  );
+  const canvasEditable =
+    canEdit &&
+    project?.category !== "architectural" &&
+    !!baseSpec &&
+    !!revision &&
+    revision._id === currentId;
+  const canvasEdits = useEditHistory<ComponentEdit[]>(NO_EDITS, `${currentId ?? "none"}`);
+  const preview = useMemo(
+    () => previewSpec(baseSpec, canvasEdits.value),
+    [baseSpec, canvasEdits.value],
+  );
+  const [editMode, setEditMode] = useState(false);
+  useEffect(() => {
+    if (!canvasEditable) setEditMode(false);
+  }, [canvasEditable]);
+  const applyCanvas = useMutation(api.specifications.applyCanvasEdits);
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const editComponent = editMode ? componentForBody(revision, baseSpec, selected) : null;
+  const editTarget = editMode ? editTargetFor(revision, baseSpec, editComponent) : null;
+  const pendingPart = useMemo(() => {
+    if (!editTarget || !preview.spec) return null;
+    const r = resolveMechanicalComponents(preview.spec);
+    const c = r.ok ? r.components.find((x) => x.id === editTarget.componentId) : undefined;
+    if (!c) return null;
+    return {
+      values: flattenRecipe(c.recipe),
+      quantity: c.quantity,
+      ...(editTarget.position ? { position: c.placement?.position ?? editTarget.position } : {}),
+      ...(c.placement?.rotation ? { rotation: c.placement.rotation } : {}),
+    };
+  }, [editTarget, preview.spec]);
+  /** True while a handle drag is in progress: its events replace one history step. */
+  const dragging = useRef(false);
+  const moveStart = useRef<CadPoint | null>(null);
+  const recordEdit = useCallback(
+    (e: ComponentEdit, drag?: { final: boolean }) => {
+      const name = baseSpec?.components.find((c) => c.id === e.componentId)?.name ?? e.componentId;
+      const next = mergeEdit(canvasEdits.value, e);
+      if (drag && dragging.current) canvasEdits.replace(next, describeEdit(e, name));
+      else canvasEdits.push(next, describeEdit(e, name));
+      dragging.current = !!drag && !drag.final;
+      setApplyError(null);
+    },
+    [baseSpec, canvasEdits],
+  );
+  const applyEdits = async () => {
+    if (!currentId || canvasEdits.count === 0) return;
+    setApplying(true);
+    setApplyError(null);
+    try {
+      await applyCanvas({ projectId, baseRevisionId: currentId, edits: canvasEdits.value });
+      canvasEdits.discard();
+      setEditMode(false);
+    } catch (e) {
+      setApplyError(errorText(e).message);
+    } finally {
+      setApplying(false);
+    }
+  };
   const [view, setView] = useState<ViewCommand>({ preset: "iso", nonce: 0 });
   const viewport = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -238,6 +323,18 @@ export function Studio() {
       return (
         <BomView
           revisionId={revisionId ?? undefined}
+          {...(canvasEditable && revision?.assembly
+            ? {
+                quantities: Object.fromEntries(
+                  (preview.spec?.components ?? baseSpec?.components ?? []).map((c) => [
+                    c.id,
+                    c.quantity,
+                  ]),
+                ),
+                onQuantity: (componentId: string, quantity: number) =>
+                  recordEdit({ componentId, op: "quantity", quantity }),
+              }
+            : {})}
           projectName={project?.name ?? "project"}
           projectId={projectId}
         />
@@ -258,6 +355,7 @@ export function Studio() {
           revision={revisionId ? revision : null}
           selectedRoom={selectedRoom}
           onSelectRoom={setSelectedRoom}
+          editProjectId={canEdit && revision && revision._id === currentId ? projectId : undefined}
         />
       );
     if (mode === "validation") return <ValidationView revision={revisionId ? revision : null} />;
@@ -300,6 +398,53 @@ export function Studio() {
             measureMode={measureMode}
             measurePoints={measurePoints}
             onMeasurePoint={addMeasurePoint}
+            overlay={
+              editTarget
+                ? ({ cadToWorld }) => (
+                    <EditHandles
+                      cadToWorld={cadToWorld}
+                      box={{ min: editTarget.min, max: editTarget.max }}
+                      preview={previewBox(editTarget, preview.spec)}
+                      axes={editTarget.axes.map((a) => ({
+                        ...a,
+                        pendingMm: pendingPart?.values[a.key] ?? a.valueMm,
+                      }))}
+                      movable={!!editTarget.position}
+                      color={colors.selected}
+                      onSize={(key, mm, final) =>
+                        recordEdit(
+                          {
+                            componentId: editTarget.componentId,
+                            op: "param",
+                            key,
+                            value: mm,
+                            unit: "mm",
+                          },
+                          { final },
+                        )
+                      }
+                      onMove={(delta, final) => {
+                        const cur = pendingPart?.position ?? editTarget.position ?? [0, 0, 0];
+                        const start = moveStart.current ?? cur;
+                        moveStart.current = final ? null : start;
+                        recordEdit(
+                          {
+                            componentId: editTarget.componentId,
+                            op: "placement",
+                            position: [
+                              +(start[0] + delta[0]).toFixed(3),
+                              +(start[1] + delta[1]).toFixed(3),
+                              +(start[2] + delta[2]).toFixed(3),
+                            ],
+                            unit: "mm",
+                          },
+                          { final },
+                        );
+                      }}
+                    />
+                  )
+                : undefined
+            }
             className="absolute inset-0"
             ariaLabel={`3D model of ${project.name}, revision ${revision?.number ?? ""}`}
           />
@@ -476,6 +621,24 @@ export function Studio() {
                 })}
               </span>
             )}
+            {canvasEditable && (
+              <button
+                aria-pressed={editMode}
+                data-testid="edit-toggle"
+                title="Edit on the canvas: drag handles, type sizes, move parts"
+                onClick={() => {
+                  setEditMode((m) => !m);
+                  setMeasureMode("off");
+                  setMeasurePoints([]);
+                }}
+                className={cn(
+                  "label-tech flex items-center gap-1 border border-[var(--ws-border)] bg-[var(--ws-panel)] px-2 py-1 text-[9.5px] hover:border-[var(--ws-accent)]",
+                  editMode && "border-[var(--ws-accent)] text-[var(--ws-accent)]",
+                )}
+              >
+                <PencilRuler size={12} aria-hidden /> Edit
+              </button>
+            )}
             <button
               onClick={() =>
                 setProjection((p) => (p === "perspective" ? "orthographic" : "perspective"))
@@ -512,6 +675,15 @@ export function Studio() {
               </p>
             )}
             {section && <p>Section: display clipping only, not an engine section</p>}
+          </div>
+        )}
+        {modelUrl && editMode && (
+          <div className="absolute top-14 left-3 z-10">
+            <PartEditPanel
+              target={editTarget}
+              pending={pendingPart}
+              onEdit={(e) => recordEdit(e)}
+            />
           </div>
         )}
         {modelUrl && measureMode !== "off" && (
@@ -717,8 +889,27 @@ export function Studio() {
         <Panel id="center" minSize={320}>
           <Group orientation="vertical">
             <Panel id="viewport" minSize={200}>
-              <div key={mode === "design" ? "model" : mode} className="mode-enter h-full">
+              <div key={mode === "design" ? "model" : mode} className="mode-enter relative h-full">
                 {center}
+                {canvasEditable && (
+                  <ApplyBar
+                    className="absolute right-3 bottom-14 z-20 max-w-md"
+                    count={canvasEdits.count}
+                    labels={canvasEdits.labels}
+                    problems={preview.problems}
+                    busy={applying}
+                    error={applyError}
+                    canUndo={canvasEdits.canUndo}
+                    canRedo={canvasEdits.canRedo}
+                    onUndo={canvasEdits.undo}
+                    onRedo={canvasEdits.redo}
+                    onApply={() => void applyEdits()}
+                    onDiscard={() => {
+                      canvasEdits.discard();
+                      setApplyError(null);
+                    }}
+                  />
+                )}
               </div>
             </Panel>
             <Separator className="h-px" />

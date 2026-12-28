@@ -6,9 +6,10 @@ import { errorText } from "../../lib/errors";
 import { cn } from "../../lib/cn";
 import type { RevisionDetail } from "./types";
 import { useDownloader, useSignedUrl } from "./useDownload";
+import { PlanEditor } from "./PlanEditor";
 
-type Sheet = "plan" | "elevations" | "section" | "schedule";
-const SHEET_KIND: Record<Exclude<Sheet, "schedule">, string> = {
+type Sheet = "plan" | "elevations" | "section" | "schedule" | "edit";
+const SHEET_KIND: Record<Exclude<Sheet, "schedule" | "edit">, string> = {
   plan: "plan_svg",
   elevations: "elevations_svg",
   section: "section_svg",
@@ -23,10 +24,13 @@ export function ArchitectureView({
   revision,
   selectedRoom,
   onSelectRoom,
+  editProjectId,
 }: {
   revision: RevisionDetail | null | undefined;
   selectedRoom: string | null;
   onSelectRoom: (id: string | null) => void;
+  /** Set when the user may edit this (current) revision's plan (Phase 8). */
+  editProjectId?: Id<"projects"> | undefined;
 }) {
   const [sheet, setSheet] = useState<Sheet>("plan");
   const download = useDownloader();
@@ -58,6 +62,7 @@ export function ArchitectureView({
             { id: "elevations", label: "Elevations" },
             { id: "section", label: "Section A–A" },
             { id: "schedule", label: `Room schedule (${b.spaces.length})` },
+            ...(editProjectId ? [{ id: "edit" as const, label: "Edit plan" }] : []),
           ]}
         />
         <span className="data ml-auto text-[10.5px] text-[var(--ws-muted)]">
@@ -69,7 +74,7 @@ export function ArchitectureView({
         >
           <Download size={11} aria-hidden /> IFC
         </button>
-        {sheet !== "schedule" && (
+        {sheet !== "schedule" && sheet !== "edit" && (
           <button
             onClick={() => dl(SHEET_KIND[sheet])}
             className="label-tech flex items-center gap-1 border border-[var(--ws-border)] px-2 py-1 text-[9.5px] hover:border-[var(--ws-accent)]"
@@ -80,7 +85,9 @@ export function ArchitectureView({
       </div>
       {dlError && <p className="px-3 py-1 text-[12px] text-err">{dlError}</p>}
       <div className="min-h-0 flex-1">
-        {sheet === "schedule" ? (
+        {sheet === "edit" && editProjectId ? (
+          <PlanEditor revision={revision} projectId={editProjectId} />
+        ) : sheet === "schedule" || sheet === "edit" ? (
           <RoomSchedule
             revision={revision}
             selectedRoom={selectedRoom}

@@ -82,6 +82,11 @@ export interface ModelViewerProps {
   onMeasurePoint?: (p: CadPoint) => void;
   showGizmo?: boolean;
   showGrid?: boolean;
+  /**
+   * Extra scene content drawn in the model's CAD frame (Phase 8 edit handles). Receives the
+   * GLB's CAD → world matrix once the model has loaded.
+   */
+  overlay?: ((ctx: { cadToWorld: THREE.Matrix4 }) => ReactNode) | undefined;
   className?: string;
   ariaLabel?: string;
 }
@@ -442,6 +447,7 @@ export function ModelViewer({
   onMeasurePoint,
   showGizmo = true,
   showGrid = true,
+  overlay,
   className,
   ariaLabel = "3D model viewport",
 }: ModelViewerProps) {
@@ -508,6 +514,7 @@ export function ModelViewer({
               onPick={(p) => frame && onMeasurePoint?.(toCad(frame, p))}
             />
           </Suspense>
+          {overlay && frame && overlay({ cadToWorld: frame })}
           <MeasureMarks
             points={measurePoints}
             color={colors.selected}

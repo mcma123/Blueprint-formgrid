@@ -28,6 +28,7 @@
 | 5 | Collaboration & commercial readiness | In progress | 2026-12-26 | | Exit gate complete; community gallery done. Pending owner input: plan prices (5.4.4) and a PayFast sandbox merchant to verify checkout (5.4.1) |
 | 6 | Deployment & operations hardening | In progress | 2026-12-25 | | Prepared and verified natively on Linux (all smokes, 40-job load test, restore drill). Open: Docker builds and the VPS exit gate (no Docker here; deploy not yet authorised) |
 | 7 | Train mode: learn from existing blueprints | Complete | 2026-12-25 | | All items and exit gate ticked (synthetic/engine-made drawings; add real drawings to the held-out set) |
+| 8 | Direct editing on the canvas | Complete | 2026-12-28 | 2026-12-28 | 3D handles, typed sizes, assembly moves, BOM quantities, floor-plan editor; all through the engine (ADR-015) |
 | X | Cross-cutting (security, testing, docs) | Ongoing | | | |
 
 ---
@@ -816,6 +817,61 @@
 
 ---
 
+## Phase 8 — Direct editing on the canvas
+
+**Goal:** Technical users edit designs directly: drag sizes on the 3D part, type dimensions on the model, move assembly parts, change quantities, and reshape the floor plan. Requested 2026-12-28. The owner chose "live outline, then Apply".
+
+> Ground rules: a canvas edit is a proposal shown as a labelled preview; Apply sends one batch through the same backend checks as every other change, and the engine rebuilds and measures a new revision. Handles are placed from measured geometry, never guessed.
+
+### 8.1 Shared editing core
+- [x] 8.1.1 `applyComponentEdits`: parameter, placement and quantity edits on any component, with unit conversion and value checks
+  > `packages/design-schema/src/edit.ts`; unit tests for cm → mm, quantity, placement, rotation and refused values.
+- [x] 8.1.2 Building edit operations: move, resize by edge, add/delete room (deleting its openings), move/add/delete opening, storey height, grid snapping
+  > `packages/design-schema/src/building-edit.ts`; openings keep their place in the building when the west/south wall moves; 10 unit tests.
+- [x] 8.1.3 Live validation with the backend's own building checks, mapped to the room or opening at fault
+  > `validateBuildingEdit` wraps `parseBuildingSpecification` and maps each issue to its element.
+- [x] 8.1.4 Pending-edit history with undo/redo and an Apply bar (count, summary, problems, Apply & rebuild, Discard)
+  > `useEditHistory` and `ApplyBar`; drags collapse into one step; Ctrl+Z / Ctrl+Y.
+
+### 8.2 Backend
+- [x] 8.2.1 `applyCanvasEdits`: edit rights, current revision only, typed edits, `checkSpecification`, then build
+  > `convex/specifications.ts`; records "Edited on the canvas: …" in the requirements.
+- [x] 8.2.2 `modifyBuilding`: edit rights, current revision only, same validation as the building form, unchanged plans refused
+  > Records "Edited on the plan: …"; tests in `tests/convex/canvas.test.ts` (stale, viewer, invalid, valid).
+
+### 8.3 3D model
+- [x] 8.3.1 Edit toggle in the viewport; handles only for users who may edit the current revision
+- [x] 8.3.2 Drag handles for length/width/height/thickness and diameters, placed from the engine's measured box; 1 mm snap, Shift for 0.1 mm
+  > A size gets a handle only when the measured box shows how it grows; rotated parts are typed only.
+- [x] 8.3.3 Dashed outline of the pending size labelled "Preview — not built", live value labels (click to type)
+- [x] 8.3.4 Edit panel: every value of the selected part, typed with validation; assembly position and quarter-turn rotation
+- [x] 8.3.5 Assembly parts: move arrows along X/Y/Z
+  > Live: a part moved 10 mm on the canvas measured 10 mm further along X after the rebuild.
+
+### 8.4 Floor plan
+- [x] 8.4.1 "Edit plan" sheet drawn from the building specification, storey picker, other storeys shown faintly
+- [x] 8.4.2 Drag rooms to move, drag walls to resize, drag doors and windows along (or onto another) wall
+- [x] 8.4.3 Tools: draw a room, add a door or window by clicking a wall, delete (Del)
+- [x] 8.4.4 Inspector with exact values: room name/type/x/y/width/depth and area, opening wall/offset/width/height/sill, storey height
+- [x] 8.4.5 Invalid rooms and openings turn red with the reason; Apply is refused until fixed
+  > Live: an overlap is shown and blocks Apply; undo clears it.
+
+### 8.5 Quantities
+- [x] 8.5.1 Assembly part quantities edited in the BOM with a stepper; built quantity shown beside a pending one
+- [x] 8.5.2 Building quantities stay measured from the IFC, with a note that they update when the plan is rebuilt
+
+### Phase 8 Exit Gate
+- [x] Dragging a 3D handle and typing a size give a labelled preview; Apply rebuilds and the engine measures the typed size
+  > Live: length typed 130 mm → engine measured 130 × 75 × 35 mm.
+- [x] An assembly move and a BOM quantity change rebuild as one revision
+  > Live: part moved +10 mm in X, post quantity 2, in one apply.
+- [x] A plan edit (wall drag + added window) rebuilds the IFC; the measured room area and window count change accordingly
+  > Live: studio 22.23 → 25.13 m² (IFC-measured, equal to expected), windows 3 → 4.
+- [x] Invalid edits never reach the engine; viewers cannot edit; stale edits are refused
+  > Backend tests and the browser checks (overlap refused, negative size refused).
+
+---
+
 ## Cross-cutting checklists (keep checking every phase)
 
 ### X.1 Security (§21)
@@ -906,3 +962,4 @@
 | 2026-12-25 | Phase 7 | Ticked 7.1.1, 7.1.2 (PDF: vector + scanned, title-block scale, openings) and 7.2.5 (DXF part drawings → CAD parts); org-shared example library. Phase 7 complete | Claude |
 | 2026-12-25 | Phase 4 | Ticked 4.2.5 (sweep: bent rod) and 4.9.1 (DXF outline import, studio "Import as part", same-project source checks). Blocked: 4.5.3 Apify, 4.8.4–5 live Neo4j | Claude |
 | 2026-12-26 | Phase 5 | Ticked 5.2.4 (community gallery: offer, moderate, publish, remix). Partial: 5.4.1 PayFast billing (needs own sandbox merchant), 5.4.4 pricing page (needs prices) | Claude |
+| 2026-12-28 | Phase 8 | Added and completed Phase 8 (direct editing on the canvas): 8.1–8.5 and all 4 exit-gate items, verified live with the CAD and BIM engines (21 browser checks) | Claude |

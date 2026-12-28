@@ -8,4 +8,5 @@ export * from "./mechanical.js";
 export * from "./agent-protocol.js";
 export * from "./edit.js";
 export * from "./building.js";
+export * from "./building-edit.js";
 export * from "./programme.js";

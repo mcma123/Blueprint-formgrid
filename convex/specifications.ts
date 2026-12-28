@@ -1,6 +1,9 @@
 import { v } from "convex/values";
 import {
+  applyComponentEdits,
   applyParameterEdits,
+  describeComponentEdits,
+  type ComponentEdit,
   CURRENT_SCHEMA_VERSION,
   LENGTH_UNITS,
   MECHANICAL_COMPONENT_TYPES,
@@ -142,6 +145,162 @@ export const modifyParameters = mutation({
     return enqueueBuild(ctx, {
       project,
       spec: check.spec,
+      source: "manual",
+      requestedBy: user._id,
+    });
+  },
+});
+
+const axis = v.union(v.literal("X"), v.literal("Y"), v.literal("Z"));
+const angle = v.union(v.literal(0), v.literal(90), v.literal(180), v.literal(270));
+const unitArg = v.optional(v.string());
+const canvasEdit = v.union(
+  v.object({
+    componentId: v.string(),
+    op: v.literal("param"),
+    key: v.string(),
+    value: v.union(v.number(), v.null()),
+    unit: unitArg,
+  }),
+  v.object({
+    componentId: v.string(),
+    op: v.literal("placement"),
+    position: v.optional(v.array(v.number())),
+    unit: unitArg,
+    rotation: v.optional(v.union(v.object({ axis, angleDeg: angle }), v.null())),
+  }),
+  v.object({ componentId: v.string(), op: v.literal("quantity"), quantity: v.number() }),
+);
+
+/**
+ * Canvas edits (Phase 8): handles on the 3D model, typed dimensions, assembly moves and BOM
+ * quantities, sent as one batch against the revision the user was looking at. The same gate as
+ * every other source (checkSpecification) runs before the CAD worker rebuilds the design.
+ */
+export const applyCanvasEdits = mutation({
+  args: {
+    projectId: v.id("projects"),
+    baseRevisionId: v.id("designRevisions"),
+    edits: v.array(canvasEdit),
+  },
+  handler: async (ctx, args) => {
+    const { project, user } = await requireProject(ctx, args.projectId, "edit");
+    if (project.category === "architectural")
+      throw appError("INVALID_INPUT", "building plans are edited with the floor-plan editor");
+    if (project.currentRevisionId !== args.baseRevisionId)
+      throw appError(
+        "INVALID_STATE",
+        "the design changed since you started editing; your edits were kept, check them and apply again",
+      );
+    if (!args.edits.length) throw appError("INVALID_INPUT", "no change to apply");
+    if (args.edits.length > 100) throw appError("INVALID_INPUT", "too many edits in one batch");
+    const edits: ComponentEdit[] = [];
+    for (const e of args.edits) {
+      if (
+        e.op !== "quantity" &&
+        e.unit !== undefined &&
+        !(LENGTH_UNITS as readonly string[]).includes(e.unit)
+      )
+        throw appError("INVALID_INPUT", `unknown unit "${e.unit}"`);
+      if (e.op === "placement") {
+        if (e.position && e.position.length !== 3)
+          throw appError("INVALID_INPUT", "a position has three coordinates");
+        edits.push({
+          componentId: e.componentId,
+          op: "placement",
+          ...(e.position ? { position: e.position as [number, number, number] } : {}),
+          ...(e.unit ? { unit: e.unit as (typeof LENGTH_UNITS)[number] } : {}),
+          ...(e.rotation !== undefined ? { rotation: e.rotation } : {}),
+        });
+      } else if (e.op === "param") {
+        edits.push({
+          componentId: e.componentId,
+          op: "param",
+          key: e.key,
+          value: e.value,
+          ...(e.unit ? { unit: e.unit as (typeof LENGTH_UNITS)[number] } : {}),
+        });
+      } else edits.push(e);
+    }
+    const base = await revisionSpec(ctx, args.baseRevisionId);
+    if (!base)
+      throw appError("INVALID_STATE", "the current revision's specification is not readable");
+    let next;
+    try {
+      next = applyComponentEdits(base, edits);
+    } catch (e) {
+      throw appError("INVALID_INPUT", e instanceof Error ? e.message : String(e));
+    }
+    next.requirements = [
+      ...next.requirements.filter((r) => r.id !== "canvas-edit"),
+      {
+        id: "canvas-edit",
+        text: `Edited on the canvas: ${describeComponentEdits(edits)}`.slice(0, 1000),
+        kind: "dimensional",
+        source: "user",
+      },
+    ];
+    const check = checkSpecification(next);
+    if (!check.ok) throw appError("INVALID_INPUT", check.issues.join("; "));
+    return enqueueBuild(ctx, {
+      project,
+      spec: check.spec,
+      source: "manual",
+      requestedBy: user._id,
+    });
+  },
+});
+
+/**
+ * Floor-plan editor (Phase 8): the edited building specification, sent against the revision
+ * the user started from. Validated exactly like the building form before IfcOpenShell rebuilds.
+ */
+export const modifyBuilding = mutation({
+  args: {
+    projectId: v.id("projects"),
+    baseRevisionId: v.id("designRevisions"),
+    spec: v.any(),
+    summary: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const { project, user } = await requireProject(ctx, args.projectId, "edit");
+    if (project.category !== "architectural")
+      throw appError("INVALID_INPUT", "building specifications belong to architectural projects");
+    if (project.currentRevisionId !== args.baseRevisionId)
+      throw appError(
+        "INVALID_STATE",
+        "the building changed since you started editing; your edits were kept, check them and apply again",
+      );
+    const rev = await ctx.db.get(args.baseRevisionId);
+    const baseDoc = rev ? await ctx.db.get(rev.specificationId) : null;
+    const base = baseDoc ? parseBuildingSpecification(baseDoc.spec) : null;
+    if (!base?.ok)
+      throw appError(
+        "INVALID_STATE",
+        "the current revision's building specification is not readable",
+      );
+    const parsed = parseBuildingSpecification(args.spec);
+    if (!parsed.ok)
+      throw appError(
+        "INVALID_INPUT",
+        parsed.issues
+          .map((i) => `${i.path}: ${i.message}`)
+          .join("; ")
+          .slice(0, 1500),
+      );
+    if (JSON.stringify(parsed.spec.building) === JSON.stringify(base.spec.building))
+      throw appError("INVALID_INPUT", "the plan has no changes");
+    const summary = args.summary.replace(/\s+/g, " ").trim().slice(0, 400) || "plan edited";
+    const spec = {
+      ...parsed.spec,
+      requirements: [
+        ...parsed.spec.requirements.filter((r) => !r.startsWith("Edited on the plan:")),
+        `Edited on the plan: ${summary}`,
+      ].slice(-50),
+    };
+    return enqueueBuildingBuild(ctx, {
+      project,
+      spec,
       source: "manual",
       requestedBy: user._id,
     });

@@ -296,6 +296,85 @@ export function applyParameterEdits(
   return next;
 }
 
+/** One edit made on the canvas (Phase 8): a parameter, a placement or a quantity. */
+export type ComponentEdit =
+  | { componentId: string; op: "param"; key: string; value: number | null; unit?: LengthUnit }
+  | {
+      componentId: string;
+      op: "placement";
+      /** Position in `unit` (default: the spec's units). */
+      position?: [number, number, number];
+      unit?: LengthUnit;
+      rotation?: { axis: "X" | "Y" | "Z"; angleDeg: 0 | 90 | 180 | 270 } | null;
+    }
+  | { componentId: string; op: "quantity"; quantity: number };
+
+/**
+ * Apply canvas edits (Phase 8) to any component of a specification. Values are checked here
+ * (finite, positive where required, integer quantities); the result must still pass
+ * `checkSpecification` before anything is built.
+ */
+export function applyComponentEdits(
+  spec: DesignSpecification,
+  edits: ComponentEdit[],
+): DesignSpecification {
+  const next = JSON.parse(JSON.stringify(spec)) as DesignSpecification;
+  for (const e of edits) {
+    const c = next.components.find((x) => x.id === e.componentId);
+    if (!c) throw new RangeError(`unknown component "${e.componentId}"`);
+    if (e.op === "param") {
+      if (!(e.key in PARAMETER_GROUP)) throw new RangeError(`unknown parameter "${e.key}"`);
+      if (e.value === null) {
+        c.parameters = Object.fromEntries(
+          Object.entries(c.parameters).filter(([k]) => k !== e.key),
+        );
+        continue;
+      }
+      if (!(Number.isFinite(e.value) && e.value > 0))
+        throw new RangeError(`${e.key} must be a number greater than zero`);
+      if (COUNT_PARAMETERS.has(e.key)) {
+        if (!Number.isInteger(e.value)) throw new RangeError(`${e.key} must be a whole number`);
+        c.parameters = { ...c.parameters, [e.key]: { kind: "count", value: e.value } };
+      } else {
+        const mm = toMillimetres(e.value, e.unit ?? next.units);
+        c.parameters = { ...c.parameters, [e.key]: roundTo(fromMillimetres(mm, next.units), 9) };
+      }
+    } else if (e.op === "quantity") {
+      if (!(Number.isInteger(e.quantity) && e.quantity >= 1 && e.quantity <= 10000))
+        throw new RangeError("quantity must be a whole number from 1 to 10000");
+      c.quantity = e.quantity;
+    } else {
+      const placement = { position: [0, 0, 0] as [number, number, number], ...(c.placement ?? {}) };
+      if (e.position) {
+        if (!e.position.every(Number.isFinite)) throw new RangeError("position must be finite");
+        placement.position = e.position.map((v) =>
+          roundTo(fromMillimetres(toMillimetres(v, e.unit ?? next.units), next.units), 9),
+        ) as [number, number, number];
+      }
+      if (e.rotation === null) delete (placement as { rotation?: unknown }).rotation;
+      else if (e.rotation) placement.rotation = e.rotation;
+      c.placement = placement;
+    }
+  }
+  return next;
+}
+
+/** A short human summary of canvas edits, for the revision's requirement text. */
+export function describeComponentEdits(edits: ComponentEdit[]): string {
+  return edits
+    .map((e) => {
+      if (e.op === "param")
+        return `${e.componentId}.${e.key}=${e.value === null ? "removed" : `${e.value}${e.unit ? " " + e.unit : ""}`}`;
+      if (e.op === "quantity") return `${e.componentId} quantity=${e.quantity}`;
+      const parts: string[] = [];
+      if (e.position) parts.push(`at (${e.position.join(", ")})${e.unit ? " " + e.unit : ""}`);
+      if (e.rotation === null) parts.push("rotation cleared");
+      else if (e.rotation) parts.push(`rotated ${e.rotation.angleDeg}° about ${e.rotation.axis}`);
+      return `${e.componentId} ${parts.join(", ") || "placement unchanged"}`;
+    })
+    .join("; ");
+}
+
 function roundTo(n: number, digits: number): number {
   const f = 10 ** digits;
   return Math.round(n * f) / f;

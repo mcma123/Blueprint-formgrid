@@ -707,6 +707,334 @@ async function collabChecks() {
   } else check("operator account exists (run pnpm smoke:collab first)", false);
 }
 
+/** Sets a React-controlled input by test id and commits it (blur), as a user typing does. */
+async function commitInput(testId: string, value: string) {
+  const ok = await evaluate<boolean>(`(() => {
+    const el = document.querySelector('[data-testid=${JSON.stringify(testId)}]');
+    if (!el) return false;
+    el.focus();
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.blur();
+    return true;
+  })()`);
+  if (!ok) throw new Error(`input ${testId} not found`);
+  await sleep(300);
+}
+async function ctrlKey(key: string) {
+  const code = `Key${key.toUpperCase()}`;
+  const vk = key.toUpperCase().charCodeAt(0);
+  for (const type of ["keyDown", "keyUp"] as const)
+    await cdp("Input.dispatchKeyEvent", {
+      type,
+      key,
+      code,
+      modifiers: 2,
+      windowsVirtualKeyCode: vk,
+    });
+  await sleep(300);
+}
+const applyCount = () =>
+  evaluate<number>(
+    `(() => { const t = document.querySelector('[data-testid=apply-bar]')?.innerText ?? ''; const m = /(\\d+) changes?/i.exec(t); return m ? Number(m[1]) : 0; })()`,
+  );
+async function waitNewRevision(pid: Id<"projects">, before: string | undefined) {
+  for (let i = 0; i < 300; i++) {
+    const p = await client.query(api.projects.get, { projectId: pid });
+    if (p.currentRevisionId && p.currentRevisionId !== before) return p.currentRevisionId;
+    await sleep(1000);
+  }
+  throw new Error("no new revision");
+}
+const size = (r: { measured: { bboxMin: number[]; bboxMax: number[] } }) =>
+  r.measured.bboxMax.map((v, i) => +(v - (r.measured.bboxMin[i] ?? 0)).toFixed(3));
+
+/** Phase 8: editing on the canvas (3D handles, typed sizes, assembly moves, BOM quantities, plan). */
+async function canvasChecks() {
+  await refreshClient();
+
+  // --- 1. Single part: handles on the enclosure, drag preview, typed value, undo/redo, apply.
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${projectId}` });
+  await waitFor(`document.querySelector('nav[aria-label="Workspace modes"]')`, 45000);
+  await clickMode("3D Model");
+  await waitFor(
+    `document.querySelector('canvas') && document.querySelector('[data-testid=edit-toggle]')`,
+    45000,
+  );
+  await sleep(2500);
+  await evaluate(`document.querySelector('[data-testid=edit-toggle]').click()`);
+  check(
+    "Edit mode shows size handles with their values on the 3D part",
+    await waitFor(
+      `document.querySelector('[data-testid=dim-label-length]') && window.__fgHandles && window.__fgHandles.length && /editing/i.test(document.querySelector('[data-testid=part-edit-panel]')?.innerText ?? '')`,
+      15000,
+    ),
+  );
+  await sleep(800);
+  await shot("60-canvas-handles");
+  const box = await canvasBox();
+  const [hx, hy] = await evaluate<[number, number]>(`window.__fgHandles.length`);
+  const labelBefore = await evaluate<string>(
+    `document.querySelector('[data-testid=dim-label-length]').innerText`,
+  );
+  // Drag outwards (away from the canvas centre) by about 80 px.
+  const dx = hx - box.w / 2;
+  const dy = hy - box.h / 2;
+  const n = Math.hypot(dx, dy) || 1;
+  const sx = box.x + hx;
+  const sy = box.y + hy;
+  await mouse("mouseMoved", sx, sy, 0);
+  await mouse("mousePressed", sx, sy);
+  for (let i = 1; i <= 8; i++)
+    await mouse("mouseMoved", sx + (dx / n) * i * 10, sy + (dy / n) * i * 10);
+  await mouse("mouseReleased", sx + (dx / n) * 80, sy + (dy / n) * 80, 0);
+  await sleep(600);
+  const labelAfter = await evaluate<string>(
+    `document.querySelector('[data-testid=dim-label-length]').innerText`,
+  );
+  check(
+    "dragging the length handle changes the pending length and shows a preview outline",
+    labelAfter !== labelBefore &&
+      (await waitFor(`document.querySelector('[data-testid=preview-label]')`, 3000)) &&
+      (await applyCount()) === 1,
+    `${labelBefore} → ${labelAfter}`,
+  );
+  await shot("61-canvas-drag-preview");
+  await clickButton("Discard");
+  check("Discard drops the pending edit", (await applyCount()) === 0);
+
+  await commitInput("edit-length", "130");
+  check("typing a size adds one pending change", (await applyCount()) === 1);
+  await ctrlKey("z");
+  const undone = await applyCount();
+  await ctrlKey("y");
+  check(
+    "Ctrl+Z / Ctrl+Y undo and redo the edit",
+    undone === 0 && (await applyCount()) === 1,
+    `undo → ${undone}`,
+  );
+  await commitInput("edit-length", "-5");
+  check(
+    "a negative size is refused in the field",
+    await waitFor(
+      `document.querySelector('[data-testid=edit-length]')?.getAttribute('aria-invalid') === 'true'`,
+      3000,
+    ),
+  );
+  const before1 = (await client.query(api.projects.get, { projectId })).currentRevisionId;
+  await evaluate(`document.querySelector('[data-testid=apply-edits]').click()`);
+  const rev1 = await waitNewRevision(projectId, before1);
+  const r1 = await client.query(api.revisions.get, { revisionId: rev1 });
+  check(
+    "Apply rebuilds: the engine measures the new length",
+    Math.abs((size(r1)[0] ?? 0) - 130) < 0.01,
+    `measured ${size(r1).join(" × ")} mm`,
+  );
+  await sleep(3000);
+  await shot("62-canvas-applied");
+
+  // --- 2. Assembly: move a part on the canvas and change a quantity in the BOM, one apply.
+  await refreshClient();
+  const pid = await client.mutation(api.projects.create, {
+    name: `UI check canvas assembly ${suffix}`,
+    category: "mechanical",
+  });
+  const { jobId } = await client.mutation(api.specifications.submitSpec, {
+    projectId: pid,
+    spec: {
+      schemaVersion: "1.0",
+      projectType: "mechanical",
+      name: "Post on plate",
+      units: "mm",
+      components: [
+        {
+          id: "plate",
+          type: "box",
+          name: "Base plate",
+          parameters: { length: 100, width: 60, height: 10 },
+        },
+        {
+          id: "post",
+          type: "cylinder",
+          name: "Post",
+          parameters: { diameter: 20, height: 50 },
+          placement: { position: [50, 30, 10] },
+        },
+      ],
+      relationships: [{ type: "mountedOn", source: "post", target: "plate" }],
+    },
+  });
+  const aj = await waitJob(jobId);
+  check("canvas assembly built", aj.status === "completed", aj.status);
+  const a0 = await client.query(api.revisions.get, { revisionId: aj.revisionId! });
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${pid}` });
+  await waitFor(`document.querySelector('nav[aria-label="Workspace modes"]')`, 45000);
+  await clickMode("3D Model");
+  await waitFor(
+    `document.querySelector('canvas') && document.querySelector('[data-testid=edit-toggle]')`,
+    45000,
+  );
+  await sleep(2500);
+  await evaluate(`document.querySelector('[data-testid=edit-toggle]').click()`);
+  const ab = await canvasBox();
+  let picked = "";
+  for (const [fx, fy] of [
+    [0.5, 0.5],
+    [0.5, 0.6],
+    [0.45, 0.55],
+    [0.55, 0.45],
+    [0.5, 0.4],
+    [0.4, 0.6],
+  ] as const) {
+    await clickAt(ab.x + ab.w * fx, ab.y + ab.h * fy);
+    picked = await evaluate<string>(
+      `document.querySelector('[data-testid=part-edit-panel]')?.innerText ?? ''`,
+    );
+    if (/editing/i.test(picked)) break;
+  }
+  const pickedId = /editing base plate/i.test(picked)
+    ? "plate"
+    : /editing post/i.test(picked)
+      ? "post"
+      : null;
+  check(
+    "clicking a part of the assembly selects it for editing, with move arrows",
+    !!pickedId && (await waitFor(`window.__fgHandles && window.__fgHandles['move-x']`, 5000)),
+    picked.split("\n")[0],
+  );
+  await shot("63-canvas-assembly-selected");
+  const partBefore = a0.assembly!.parts.find((p) => p.id === pickedId)!;
+  const posX = Number(
+    await evaluate<string>(`document.querySelector('[data-testid=edit-pos-x]')?.value ?? 'NaN'`),
+  );
+  await commitInput("edit-pos-x", String(posX + 10));
+  await clickMode("Parts");
+  check(
+    "the BOM offers a quantity stepper for assembly parts",
+    await waitFor(`document.querySelector('[data-testid=bom-qty-post]')`, 15000),
+  );
+  await clickButton("More post");
+  check(
+    "moving a part and changing a quantity are two pending changes",
+    (await applyCount()) === 2,
+    String(await applyCount()),
+  );
+  await shot("64-canvas-bom-quantity");
+  const beforeA = (await client.query(api.projects.get, { projectId: pid })).currentRevisionId;
+  await evaluate(`document.querySelector('[data-testid=apply-edits]').click()`);
+  const revA = await waitNewRevision(pid, beforeA);
+  const a1 = await client.query(api.revisions.get, { revisionId: revA });
+  const partAfter = a1.assembly?.parts.find((p) => p.id === pickedId);
+  const post = a1.assembly?.parts.find((p) => p.id === "post");
+  check(
+    "Apply rebuilds the assembly: the moved part measures 10 mm further along X, the post count is 2",
+    !!partAfter &&
+      Math.abs(partAfter.bboxMin[0]! - partBefore.bboxMin[0]! - 10) < 0.01 &&
+      post?.quantity === 2,
+    `${partBefore.bboxMin[0]} → ${partAfter?.bboxMin[0]}, post × ${post?.quantity}`,
+  );
+
+  // --- 3. Floor plan: drag a wall, try an overlap, add a window, apply.
+  await refreshClient();
+  const studioSpec = JSON.parse(
+    readFileSync(
+      resolve("packages/design-schema/fixtures/buildings/single-storey-openings.json"),
+      "utf8",
+    ),
+  ) as unknown;
+  const bp = await client.mutation(api.projects.create, {
+    name: `UI check plan ${suffix}`,
+    category: "architectural",
+  });
+  const bj = await waitJob(
+    (await client.mutation(api.specifications.submitBuilding, { projectId: bp, spec: studioSpec }))
+      .jobId,
+  );
+  check("plan project built by the BIM worker", bj.status === "completed", bj.status);
+  const b0 = await client.query(api.revisions.get, { revisionId: bj.revisionId! });
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${bp}` });
+  await waitFor(`document.querySelector('nav[aria-label="Workspace modes"]')`, 45000);
+  await clickMode("Architecture");
+  await waitFor(
+    `[...document.querySelectorAll('button,[role=tab]')].some(b => b.textContent.trim() === 'Edit plan')`,
+    20000,
+  );
+  await clickButton("Edit plan");
+  check(
+    "the Edit plan sheet shows the editable floor plan",
+    await waitFor(`document.querySelector('[data-testid=plan-svg] [data-room=studio]')`, 15000),
+  );
+  await sleep(600);
+  await shot("65-plan-editor");
+  // Drag the studio's north wall up by 500 mm.
+  const edge = await evaluate<{ x: number; y: number; pxPerUnit: number }>(`(() => {
+    const svg = document.querySelector('[data-testid=plan-svg]');
+    const r = svg.querySelector('[data-edge="studio-north"]').getBoundingClientRect();
+    const vb = svg.viewBox.baseVal; const sr = svg.getBoundingClientRect();
+    const k = Math.min(sr.width / vb.width, sr.height / vb.height);
+    return { x: r.x + r.width * 0.75, y: r.y + r.height / 2, pxPerUnit: k };
+  })()`);
+  const up = 500 * edge.pxPerUnit;
+  await mouse("mouseMoved", edge.x, edge.y, 0);
+  await mouse("mousePressed", edge.x, edge.y);
+  for (let i = 1; i <= 5; i++) await mouse("mouseMoved", edge.x, edge.y - (up * i) / 5);
+  await mouse("mouseReleased", edge.x, edge.y - up, 0);
+  await sleep(500);
+  const depth = Number(
+    await evaluate<string>(`document.querySelector('[data-testid=room-depth]')?.value ?? 'NaN'`),
+  );
+  check(
+    "dragging the north wall resizes the room (snapped to 50 mm)",
+    Math.abs(depth - 4500) <= 50,
+    `depth ${depth}`,
+  );
+  // An overlap is shown and blocks Apply; Ctrl+Z takes it back.
+  await commitInput("room-width", "7000");
+  check(
+    "a room overlapping its neighbour turns red and Apply is refused",
+    (await waitFor(`document.querySelector('[data-testid=edit-problems]')`, 3000)) &&
+      (await evaluate<boolean>(`document.querySelector('[data-testid=apply-edits]').disabled`)),
+  );
+  await shot("66-plan-overlap");
+  await ctrlKey("z");
+  check(
+    "undo clears the overlap",
+    await waitFor(`!document.querySelector('[data-testid=edit-problems]')`, 3000),
+  );
+  // Add a window on the shower room's north wall.
+  await evaluate(`document.querySelector('[data-testid=plan-tool-window]').click()`);
+  const bath = await evaluate<{ x: number; y: number }>(`(() => {
+    const r = document.querySelector('[data-room=bath] rect').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + 2 };
+  })()`);
+  await clickAt(bath.x, bath.y);
+  check(
+    "clicking a wall with the window tool adds a window",
+    await waitFor(`document.querySelector('[data-testid=opening-inspector]')`, 3000),
+  );
+  await sleep(400);
+  await shot("67-plan-window");
+  const winBefore = b0.building?.counts.IfcWindow ?? 0;
+  const studioBefore = b0.building?.spaces.find((s) => s.specId === "studio")?.netAreaM2 ?? 0;
+  const beforeB = (await client.query(api.projects.get, { projectId: bp })).currentRevisionId;
+  await evaluate(`document.querySelector('[data-testid=apply-edits]').click()`);
+  const revB = await waitNewRevision(bp, beforeB);
+  const b1 = await client.query(api.revisions.get, { revisionId: revB });
+  const studioAfter = b1.building?.spaces.find((s) => s.specId === "studio");
+  check(
+    "Apply rebuilds the IFC: the studio's measured area grows and there is one more window",
+    !!studioAfter &&
+      studioAfter.netAreaM2 > studioBefore + 2 &&
+      Math.abs(studioAfter.netAreaM2 - studioAfter.expectedNetAreaM2) < 0.01 &&
+      (b1.building?.counts.IfcWindow ?? 0) === winBefore + 1,
+    `studio ${studioBefore.toFixed(2)} → ${studioAfter?.netAreaM2.toFixed(2)} m², windows ${winBefore} → ${b1.building?.counts.IfcWindow}`,
+  );
+  await clickButton("Room schedule (2)").catch(() => undefined);
+  await sleep(1500);
+  await shot("68-plan-applied");
+}
+
 async function typeInput(label: string, value: string) {
   const ok = await evaluate<boolean>(`(() => {
     const el = document.querySelector('input[aria-label=${JSON.stringify(label)}]');
@@ -1116,69 +1444,74 @@ try {
   await sleep(1500);
   await shot("01-studio-design");
 
-  await clickMode("3D Model");
-  check(
-    "3D viewer renders a canvas with the GLB",
-    await waitFor(
-      `document.querySelector('canvas') && !document.body.innerText.includes('Loading model')`,
-      45000,
-    ),
-  );
-  await sleep(2500);
-  await shot("02-model");
-  await viewportChecks();
+  if (process.env.UI_ONLY === "canvas") await canvasChecks();
+  else await allModeChecks();
+  async function allModeChecks() {
+    await clickMode("3D Model");
+    check(
+      "3D viewer renders a canvas with the GLB",
+      await waitFor(
+        `document.querySelector('canvas') && !document.body.innerText.includes('Loading model')`,
+        45000,
+      ),
+    );
+    await sleep(2500);
+    await shot("02-model");
+    await viewportChecks();
 
-  await clickMode("2D Blueprint");
-  check(
-    "2D Blueprint shows the engine drawing",
-    await waitFor(
-      `document.querySelector('main svg, main img, img[src*="drawing"], object, iframe')`,
-      30000,
-    ),
-  );
-  await sleep(2000);
-  await shot("03-blueprint");
+    await clickMode("2D Blueprint");
+    check(
+      "2D Blueprint shows the engine drawing",
+      await waitFor(
+        `document.querySelector('main svg, main img, img[src*="drawing"], object, iframe')`,
+        30000,
+      ),
+    );
+    await sleep(2000);
+    await shot("03-blueprint");
 
-  await clickMode("Validation");
-  check(
-    "Validation shows the state ladder",
-    await waitFor(`/geometry validated/i.test(document.body.innerText)`, 15000),
-  );
-  await sleep(800);
-  await shot("04-validation");
+    await clickMode("Validation");
+    check(
+      "Validation shows the state ladder",
+      await waitFor(`/geometry validated/i.test(document.body.innerText)`, 15000),
+    );
+    await sleep(800);
+    await shot("04-validation");
 
-  await clickMode("History");
-  check(
-    "History lists both revisions",
-    await waitFor(
-      `/revision\\s*2/i.test(document.body.innerText) && /revision\\s*1/i.test(document.body.innerText)`,
-      15000,
-    ),
-  );
-  await sleep(800);
-  await shot("05-history");
+    await clickMode("History");
+    check(
+      "History lists both revisions",
+      await waitFor(
+        `/revision\\s*2/i.test(document.body.innerText) && /revision\\s*1/i.test(document.body.innerText)`,
+        15000,
+      ),
+    );
+    await sleep(800);
+    await shot("05-history");
 
-  await clickMode("Parts");
-  check(
-    "Parts shows the server BOM with measured values and unsourced supplier fields",
-    await waitFor(
-      `/Bill of materials/i.test(document.body.innerText) && /measured/i.test(document.body.innerText) && /not sourced/i.test(document.body.innerText)`,
-      15000,
-    ),
-  );
-  await sleep(600);
-  await shot("06-parts");
+    await clickMode("Parts");
+    check(
+      "Parts shows the server BOM with measured values and unsourced supplier fields",
+      await waitFor(
+        `/Bill of materials/i.test(document.body.innerText) && /measured/i.test(document.body.innerText) && /not sourced/i.test(document.body.innerText)`,
+        15000,
+      ),
+    );
+    await sleep(600);
+    await shot("06-parts");
 
-  if (process.env.UI_ONLY === "commercial") {
-    await commercialChecks();
-  } else {
-    await buildingChecks();
-    await assemblyChecks();
-    await trainChecks();
-    await trainPartChecks();
-    await importChecks();
-    await collabChecks();
-    await commercialChecks();
+    if (process.env.UI_ONLY === "commercial") {
+      await commercialChecks();
+    } else {
+      await buildingChecks();
+      await assemblyChecks();
+      await trainChecks();
+      await trainPartChecks();
+      await importChecks();
+      await collabChecks();
+      await commercialChecks();
+      await canvasChecks();
+    }
   }
 
   check("no uncaught page exceptions", errors.length === 0, errors.slice(0, 3).join(" | "));

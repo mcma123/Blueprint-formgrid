@@ -12,5 +12,6 @@
 | [008](ADR-008-building-pipeline.md)                | Building pipeline: IFC authority, derived drawings, validation  |
 | [009](ADR-009-assemblies-and-engineering-data.md)  | Assemblies, BOM provenance, procurement, documentation, graph   |
 | [014](ADR-014-billing-and-gallery.md)              | Billing with PayFast; community gallery and remix               |
+| [015](ADR-015-canvas-editing.md)                   | Editing on the canvas: handles, plan editor, quantities         |
 
 Also: [licences.md](licences.md) (third-party licence review).

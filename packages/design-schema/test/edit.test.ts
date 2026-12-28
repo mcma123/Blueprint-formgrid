@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyComponentEdits,
   applyParameterEdits,
+  describeComponentEdits,
   changeImpact,
   componentMaterial,
   diffSpecifications,
@@ -152,5 +154,44 @@ describe("change impact (Phase 4)", () => {
     expect(r.map((x) => x.id).sort()).toEqual(["belt", "motor", "roller"]);
     expect(r.find((x) => x.id === "belt")!.via).toEqual(["frame", "roller", "belt"]);
     expect(changeImpact(spec, ["label"])).toEqual([]);
+  });
+});
+
+describe("canvas component edits (Phase 8)", () => {
+  const asm = spec(
+    { id: "base", type: "plate", parameters: { length: 100, width: 60, thickness: 5 } },
+    {},
+  );
+  it("edits a parameter with unit conversion, a quantity and a placement", () => {
+    const s = applyComponentEdits(asm, [
+      { componentId: "base", op: "param", key: "length", value: 12, unit: "cm" },
+      { componentId: "base", op: "quantity", quantity: 4 },
+      {
+        componentId: "base",
+        op: "placement",
+        position: [1, 2, 0],
+        unit: "cm",
+        rotation: { axis: "Z", angleDeg: 90 },
+      },
+    ]);
+    const c = s.components[0]!;
+    expect(c.parameters.length).toBe(120);
+    expect(c.quantity).toBe(4);
+    expect(c.placement).toEqual({ position: [10, 20, 0], rotation: { axis: "Z", angleDeg: 90 } });
+    expect(asm.components[0]!.parameters.length).toBe(100);
+    expect(describeComponentEdits([{ componentId: "base", op: "quantity", quantity: 4 }])).toBe(
+      "base quantity=4",
+    );
+  });
+  it("refuses bad values and unknown components", () => {
+    const bad = [
+      { componentId: "nope", op: "quantity", quantity: 1 },
+      { componentId: "base", op: "quantity", quantity: 1.5 },
+      { componentId: "base", op: "quantity", quantity: 0 },
+      { componentId: "base", op: "param", key: "length", value: -1 },
+      { componentId: "base", op: "param", key: "colour", value: 1 },
+      { componentId: "base", op: "placement", position: [Number.NaN, 0, 0] },
+    ] as const;
+    for (const e of bad) expect(() => applyComponentEdits(asm, [e as never])).toThrow();
   });
 });

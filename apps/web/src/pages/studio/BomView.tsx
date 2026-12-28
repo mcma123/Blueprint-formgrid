@@ -35,10 +35,15 @@ export function BomView({
   revisionId,
   projectName,
   projectId,
+  quantities,
+  onQuantity,
 }: {
   revisionId: Id<"designRevisions"> | undefined;
   projectName: string;
   projectId: Id<"projects">;
+  /** Pending part quantities (Phase 8); present only when the user may edit this revision. */
+  quantities?: Record<string, number>;
+  onQuantity?: (componentId: string, quantity: number) => void;
 }) {
   const data = useQuery(api.bom.forRevision, revisionId ? { revisionId } : "skip");
   const convex = useConvex();
@@ -135,7 +140,18 @@ export function BomView({
               <td className="data py-1.5 pr-3 align-top">{r.componentId}</td>
               <td className="py-1.5 pr-3 align-top font-semibold">{r.name}</td>
               <td className="data py-1.5 pr-3 align-top text-[var(--ws-muted)]">{r.category}</td>
-              <Cell v={r.quantity} suffix={` ${r.quantityUnit}`} />
+              {bom.kind === "parts" && onQuantity && quantities?.[r.componentId] !== undefined ? (
+                <td className="py-1 pr-3 align-top">
+                  <QuantityStepper
+                    id={r.componentId}
+                    value={quantities[r.componentId]!}
+                    built={r.quantity.value ?? quantities[r.componentId]!}
+                    onChange={(q) => onQuantity(r.componentId, q)}
+                  />
+                </td>
+              ) : (
+                <Cell v={r.quantity} suffix={` ${r.quantityUnit}`} />
+              )}
               <Cell v={r.material} />
               <Cell v={bom.kind === "building" ? r.extra : r.dimensions} />
               {bom.kind === "parts" && <Cell v={r.massG} suffix=" g" />}
@@ -144,6 +160,12 @@ export function BomView({
           ))}
         </tbody>
       </table>
+      {bom.kind === "building" && (
+        <p className="mt-2 text-[11px] text-[var(--ws-muted)]">
+          Building quantities are measured from the IFC model; edit the floor plan (Architecture →
+          Edit plan) and they update when the building is rebuilt.
+        </p>
+      )}
       <ul className="mt-3 list-disc space-y-0.5 pl-4 text-[11.5px] text-[var(--ws-muted)]">
         {bom.notes.map((n) => (
           <li key={n}>{n}</li>
@@ -231,5 +253,52 @@ export function BomView({
         )}
       </form>
     </div>
+  );
+}
+
+/** Part quantity (Phase 8): a pending edit until applied; the built quantity is shown beside it. */
+function QuantityStepper({
+  id,
+  value,
+  built,
+  onChange,
+}: {
+  id: string;
+  value: number;
+  built: number;
+  onChange: (q: number) => void;
+}) {
+  const set = (q: number) => {
+    if (Number.isInteger(q) && q >= 1 && q <= 10000 && q !== value) onChange(q);
+  };
+  return (
+    <span className="data flex items-center gap-1 text-[11.5px]">
+      <button
+        aria-label={`Fewer ${id}`}
+        disabled={value <= 1}
+        onClick={() => set(value - 1)}
+        className="border border-[var(--ws-border)] px-1.5 disabled:opacity-30"
+      >
+        −
+      </button>
+      <input
+        aria-label={`Quantity of ${id}`}
+        data-testid={`bom-qty-${id}`}
+        inputMode="numeric"
+        value={value}
+        onChange={(e) => set(Number(e.target.value))}
+        className="w-12 border border-[var(--ws-border)] bg-[var(--ws-raised)] px-1 text-right"
+      />
+      <button
+        aria-label={`More ${id}`}
+        onClick={() => set(value + 1)}
+        className="border border-[var(--ws-border)] px-1.5"
+      >
+        +
+      </button>
+      <span className="text-[10px] text-[var(--ws-muted)]">
+        pcs{value !== built ? ` (built: ${built})` : ""}
+      </span>
+    </span>
   );
 }
