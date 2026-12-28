@@ -9,7 +9,9 @@ AGENT_PORT = "3400"
 MASTRA_TELEMETRY_DISABLED = "1"
 
 [phases.install]
-cmds = ["corepack enable", "corepack prepare pnpm@10.17.1 --activate", "pnpm install --frozen-lockfile"]
+# Nixpacks sets NODE_ENV=production, which makes pnpm skip devDependencies (vite, tsx);
+# install them for the build, the running service still gets NODE_ENV=production.
+cmds = ["corepack enable", "corepack prepare pnpm@10.17.1 --activate", "NODE_ENV=development pnpm install --frozen-lockfile"]
 
 [phases.build]
 cmds = ["echo 'agent: runs from source with tsx, nothing to build'"]

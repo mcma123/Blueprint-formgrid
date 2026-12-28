@@ -9,7 +9,8 @@ RUN test -n "$APP" && corepack enable && corepack prepare pnpm@10.17.1 --activat
 RUN useradd --system --uid 10001 --home /home/formgrid --create-home formgrid
 WORKDIR /repo
 COPY . .
-RUN pnpm install --frozen-lockfile
+# NODE_ENV=production (set above for the service) would make pnpm skip devDependencies such as tsx.
+RUN NODE_ENV=development pnpm install --frozen-lockfile
 # Unprivileged service account (§21); the code is root-owned and read-only to it.
 USER formgrid
 CMD ["sh", "-c", "exec node_modules/.bin/tsx apps/${APP}/src/main.ts"]

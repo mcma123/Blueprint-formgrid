@@ -15,7 +15,9 @@ UV_PYTHON_INSTALL_DIR = "/app/.uv-python"
 nixPkgs = ["...", "python312"]
 
 [phases.install]
-cmds = ["corepack enable", "corepack prepare pnpm@10.17.1 --activate", "pnpm install --frozen-lockfile"]
+# Nixpacks sets NODE_ENV=production, which makes pnpm skip devDependencies (vite, tsx);
+# install them for the build, the running service still gets NODE_ENV=production.
+cmds = ["corepack enable", "corepack prepare pnpm@10.17.1 --activate", "NODE_ENV=development pnpm install --frozen-lockfile"]
 
 [phases.build]
 cmds = [
