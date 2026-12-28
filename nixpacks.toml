@@ -1,0 +1,19 @@
+# FORMGRID on Nixpacks (DokPloy build type "Nixpacks"). This root file builds the WEB APP.
+# The other services use their own file, chosen with the DokPloy setting
+#   NIXPACKS_CONFIG_FILE=infrastructure/nixpacks/<agent|cad-worker|bim-worker>.toml
+# Docker deployments ignore this file (infrastructure/docker, infrastructure/dokploy).
+providers = ["node"]
+
+[variables]
+# Nixpacks offers Node up to 23; the code needs >= 22.13 (.nvmrc says 24 for local work).
+NIXPACKS_NODE_VERSION = "22"
+
+[phases.install]
+cmds = ["corepack enable", "corepack prepare pnpm@10.17.1 --activate", "pnpm install --frozen-lockfile"]
+
+[phases.build]
+# VITE_CONVEX_URL (DokPloy Environment) is baked into the bundle here.
+cmds = ["test -n \"$VITE_CONVEX_URL\" || (echo 'Set VITE_CONVEX_URL in DokPloy Environment' && exit 1)", "cd apps/web && ../../node_modules/.bin/vite build"]
+
+[start]
+cmd = "node infrastructure/nixpacks/serve-web.mjs"

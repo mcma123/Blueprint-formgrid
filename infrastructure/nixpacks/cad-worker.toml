@@ -1,0 +1,30 @@
+# FORMGRID CAD worker on Nixpacks. DokPloy: NIXPACKS_CONFIG_FILE=infrastructure/nixpacks/cad-worker.toml
+# Needs CONVEX_URL, WORKER_SECRET and the S3 settings. No port: it only dials out.
+# The pinned SolidCraft engine (hash-checked wheel) is installed on a uv-managed CPython, whose
+# first run downloads the native CLI (164 MB) into ~/.cache, where the worker looks for it.
+providers = ["node"]
+
+[variables]
+NIXPACKS_NODE_VERSION = "22"
+SOLIDCRAFT_GPU = "cpu"
+CAD_WORK_ROOT = "/tmp/formgrid-cad-work"
+CAD_CACHE_DIR = "/tmp/formgrid-cache"
+UV_PYTHON_INSTALL_DIR = "/app/.uv-python"
+
+[phases.setup]
+nixPkgs = ["...", "python312"]
+
+[phases.install]
+cmds = ["corepack enable", "corepack prepare pnpm@10.17.1 --activate", "pnpm install --frozen-lockfile"]
+
+[phases.build]
+cmds = [
+  "python3.12 -m venv /app/.uv-tool && /app/.uv-tool/bin/pip install --no-cache-dir uv==0.8.5",
+  "/app/.uv-tool/bin/uv venv --managed-python --python 3.12 /app/.solidcraft",
+  "printf 'solidcraft==0.69.1 --hash=sha256:f7a75d3d2060f8989b6a8f64dbe094762aaf683b73f6cc34320a1e4d726c260e\\n' > /tmp/sc-req.txt",
+  "/app/.uv-tool/bin/uv pip install --python /app/.solidcraft/bin/python --require-hashes -r /tmp/sc-req.txt",
+  "/app/.solidcraft/bin/solidcraft --version | grep -q 'solidcraft-cli 0.69.1'",
+]
+
+[start]
+cmd = "node_modules/.bin/tsx apps/cad-worker/src/main.ts"

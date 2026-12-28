@@ -1,0 +1,28 @@
+# FORMGRID BIM worker on Nixpacks. DokPloy: NIXPACKS_CONFIG_FILE=infrastructure/nixpacks/bim-worker.toml
+# Needs CONVEX_URL, WORKER_SECRET and the S3 settings. No port: it only dials out.
+# The pinned Python engine (apps/bim-worker/uv.lock: IfcOpenShell, Shapely, OR-Tools, …) is
+# installed with uv 0.8.5 on a uv-managed CPython 3.12, as in the Docker image.
+providers = ["node"]
+
+[variables]
+NIXPACKS_NODE_VERSION = "22"
+BIM_WORK_ROOT = "/tmp/formgrid-bim-work"
+BIM_PYTHON = "/app/apps/bim-worker/.venv/bin/python"
+PYTHONDONTWRITEBYTECODE = "1"
+UV_PYTHON_INSTALL_DIR = "/app/.uv-python"
+
+[phases.setup]
+nixPkgs = ["...", "python312"]
+
+[phases.install]
+cmds = ["corepack enable", "corepack prepare pnpm@10.17.1 --activate", "pnpm install --frozen-lockfile"]
+
+[phases.build]
+cmds = [
+  "python3.12 -m venv /app/.uv-tool && /app/.uv-tool/bin/pip install --no-cache-dir uv==0.8.5",
+  "cd apps/bim-worker && /app/.uv-tool/bin/uv sync --frozen --no-dev --managed-python --python 3.12",
+  "cd apps/bim-worker && .venv/bin/python -I -m formgrid_bim version",
+]
+
+[start]
+cmd = "node_modules/.bin/tsx apps/bim-worker/runner/main.ts"

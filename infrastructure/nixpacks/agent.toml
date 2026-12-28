@@ -1,0 +1,18 @@
+# FORMGRID AI agent on Nixpacks. DokPloy: NIXPACKS_CONFIG_FILE=infrastructure/nixpacks/agent.toml
+# Needs AGENT_SECRET, AGENT_MODEL and the model key (e.g. OPENROUTER_API_KEY). Port 3400.
+providers = ["node"]
+
+[variables]
+NIXPACKS_NODE_VERSION = "22"
+AGENT_BIND = "0.0.0.0"
+AGENT_PORT = "3400"
+MASTRA_TELEMETRY_DISABLED = "1"
+
+[phases.install]
+cmds = ["corepack enable", "corepack prepare pnpm@10.17.1 --activate", "pnpm install --frozen-lockfile"]
+
+[phases.build]
+cmds = ["echo 'agent: runs from source with tsx, nothing to build'"]
+
+[start]
+cmd = "node_modules/.bin/tsx apps/agent/src/main.ts"
