@@ -1,0 +1,1029 @@
+{
+ "schemaVersion": "2.0",
+ "projectType": "architectural",
+ "name": "Three-bedroom house with double garage",
+ "units": "m",
+ "site": {
+  "name": "Site"
+ },
+ "building": {
+  "name": "House",
+  "levels": [
+   {
+    "id": "gf",
+    "name": "Ground floor",
+    "elevation": 0,
+    "height": 2.7
+   }
+  ],
+  "elements": [
+   {
+    "id": "gf_EW1",
+    "name": "Exterior wall 1",
+    "role": "wall",
+    "level": "gf",
+    "material": "Clay brick masonry",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       0,
+       0
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         15.4,
+         0
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         15.4,
+         11.5
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         0,
+         11.5
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     "thickness": 0.23,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW2",
+    "name": "Interior wall 2",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       -0.055,
+       6
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         6.455,
+         6
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW3",
+    "name": "Interior wall 3",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       6.345,
+       6
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         11.455,
+         6
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW4",
+    "name": "Interior wall 4",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       11.345,
+       6
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         15.455,
+         6
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW5",
+    "name": "Interior wall 5",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       -0.055,
+       7.5
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         3.655,
+         7.5
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW6",
+    "name": "Interior wall 6",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       3.545,
+       7.5
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         6.055,
+         7.5
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW7",
+    "name": "Interior wall 7",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       5.945,
+       7.5
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         10.455,
+         7.5
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW8",
+    "name": "Interior wall 8",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       10.345,
+       7.5
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         15.455,
+         7.5
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW9",
+    "name": "Interior wall 9",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       3.6,
+       7.445
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         3.6,
+         11.555
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW10",
+    "name": "Interior wall 10",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       6,
+       7.445
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         6,
+         11.555
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW11",
+    "name": "Interior wall 11",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       6.4,
+       -0.055
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         6.4,
+         6.055
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW12",
+    "name": "Interior wall 12",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       10.4,
+       7.445
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         10.4,
+         11.555
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW13",
+    "name": "Interior wall 13",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       11.4,
+       -0.055
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         11.4,
+         6.055
+        ]
+       }
+      ]
+     },
+     "thickness": 0.11,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_SLAB1",
+    "name": "Floor slab Ground floor",
+    "role": "slab",
+    "level": "gf",
+    "material": "Concrete",
+    "geometry": {
+     "type": "extrusion",
+     "outline": {
+      "shape": "path",
+      "start": [
+       -0.115,
+       -0.115
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         15.515,
+         -0.115
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         15.515,
+         11.615
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         -0.115,
+         11.615
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         -0.115,
+         -0.115
+        ]
+       }
+      ]
+     },
+     "base": -0.2,
+     "height": 0.2
+    }
+   },
+   {
+    "id": "gf_ROOF1",
+    "name": "Roof",
+    "role": "roof",
+    "level": "gf",
+    "material": "Concrete",
+    "geometry": {
+     "type": "extrusion",
+     "outline": {
+      "shape": "path",
+      "start": [
+       -0.415,
+       -0.415
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         15.815,
+         -0.415
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         15.815,
+         11.915
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         -0.415,
+         11.915
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         -0.415,
+         -0.415
+        ]
+       }
+      ]
+     },
+     "base": 2.7,
+     "height": 0.25
+    }
+   },
+   {
+    "id": "B1",
+    "name": "Beam B1",
+    "role": "beam",
+    "level": "gf",
+    "material": "Steel",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       6.4,
+       3
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         11.4,
+         3
+        ]
+       }
+      ]
+     },
+     "thickness": 0.2,
+     "height": 0.3,
+     "base": 2.4
+    }
+   }
+  ],
+  "spaces": [
+   {
+    "id": "garage",
+    "name": "Double garage",
+    "type": "garage",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      0.115,
+      0.115
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        6.345,
+        0.115
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        6.345,
+        5.945
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        0.115,
+        5.945
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        0.115,
+        0.115
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "living",
+    "name": "Living room",
+    "type": "living",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      6.455,
+      0.115
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        11.345,
+        0.115
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        11.345,
+        5.945
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        6.455,
+        5.945
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        6.455,
+        0.115
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "kitchen",
+    "name": "Kitchen and dining",
+    "type": "kitchen",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      11.455,
+      0.115
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        15.285,
+        0.115
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        15.285,
+        5.945
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        11.455,
+        5.945
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        11.455,
+        0.115
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "hall",
+    "name": "Hall",
+    "type": "hall",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      0.115,
+      6.055
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        15.285,
+        6.055
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        15.285,
+        7.445
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        0.115,
+        7.445
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        0.115,
+        6.055
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "bed3",
+    "name": "Bedroom 3",
+    "type": "bedroom",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      0.115,
+      7.555
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        3.545,
+        7.555
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        3.545,
+        11.385
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        0.115,
+        11.385
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        0.115,
+        7.555
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "bath",
+    "name": "Bathroom",
+    "type": "bathroom",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      3.655,
+      7.555
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        5.945,
+        7.555
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        5.945,
+        11.385
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        3.655,
+        11.385
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        3.655,
+        7.555
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "bed1",
+    "name": "Bedroom 1",
+    "type": "bedroom",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      6.055,
+      7.555
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        10.345,
+        7.555
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        10.345,
+        11.385
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        6.055,
+        11.385
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        6.055,
+        7.555
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "bed2",
+    "name": "Bedroom 2",
+    "type": "bedroom",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      10.455,
+      7.555
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        15.285,
+        7.555
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        15.285,
+        11.385
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        10.455,
+        11.385
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        10.455,
+        7.555
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "openings": [
+   {
+    "id": "GD",
+    "kind": "door",
+    "host": "gf_EW1",
+    "distance": 3.2,
+    "width": 4.8,
+    "height": 2.1
+   },
+   {
+    "id": "D1",
+    "kind": "door",
+    "host": "gf_EW1",
+    "distance": 22.15,
+    "width": 1,
+    "height": 2.1
+   },
+   {
+    "id": "D2",
+    "kind": "door",
+    "host": "gf_IW2",
+    "distance": 1.065,
+    "width": 0.82,
+    "height": 2.1
+   },
+   {
+    "id": "D3",
+    "kind": "door",
+    "host": "gf_IW3",
+    "distance": 2.505,
+    "width": 0.9,
+    "height": 2.1
+   },
+   {
+    "id": "D4",
+    "kind": "door",
+    "host": "gf_IW4",
+    "distance": 2.005,
+    "width": 0.9,
+    "height": 2.1
+   },
+   {
+    "id": "D5",
+    "kind": "door",
+    "host": "gf_IW5",
+    "distance": 1.865,
+    "width": 0.82,
+    "height": 2.1
+   },
+   {
+    "id": "D6",
+    "kind": "door",
+    "host": "gf_IW6",
+    "distance": 1.235,
+    "width": 0.76,
+    "height": 2.1
+   },
+   {
+    "id": "D7",
+    "kind": "door",
+    "host": "gf_IW7",
+    "distance": 1.165,
+    "width": 0.82,
+    "height": 2.1
+   },
+   {
+    "id": "D8",
+    "kind": "door",
+    "host": "gf_IW8",
+    "distance": 1.165,
+    "width": 0.82,
+    "height": 2.1
+   },
+   {
+    "id": "W1",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 8.9,
+    "width": 2.4,
+    "height": 1.5,
+    "sill": 0.6
+   },
+   {
+    "id": "W2",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 13.4,
+    "width": 1.8,
+    "height": 1.2,
+    "sill": 1
+   },
+   {
+    "id": "W3",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 44.35,
+    "width": 1.5,
+    "height": 1.2,
+    "sill": 0.9
+   },
+   {
+    "id": "W4",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 37.5,
+    "width": 0.8,
+    "height": 0.6,
+    "sill": 1.5
+   },
+   {
+    "id": "W5",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 34.1,
+    "width": 1.6,
+    "height": 1.2,
+    "sill": 0.9
+   },
+   {
+    "id": "W6",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 29.4,
+    "width": 1.6,
+    "height": 1.2,
+    "sill": 0.9
+   },
+   {
+    "id": "W7",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 24.7,
+    "width": 1.2,
+    "height": 1.2,
+    "sill": 0.9
+   }
+  ],
+  "stairs": []
+ },
+ "requirements": [
+  "Three bedrooms",
+  "Double garage",
+  "Single storey",
+  "Modern flat roof"
+ ],
+ "assumptions": [
+  "Rooms dimensioned to wall centrelines",
+  "230 mm masonry exterior walls, 110 mm partitions",
+  "converted from a room layout to a free-form building"
+ ],
+ "unresolvedQuestions": []
+}

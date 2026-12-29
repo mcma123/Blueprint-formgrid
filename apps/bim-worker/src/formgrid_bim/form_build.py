@@ -239,7 +239,7 @@ def build_form(raw: dict[str, Any]) -> Built:
         lv = levels.get(sp["level"])
         if lv is None:
             raise FormError(f"space {sp['id']}: unknown level {sp['level']!r}")
-        poly: Polygon = polygon(sp["outline"])
+        poly: Polygon = polygon(sp["outline"], sp.get("holes") or [])
         h = _num(sp.get("height", lv["height"]), "space height", True)
         space = ops(api.root.create_entity, ifc_class="IfcSpace", name=str(sp["name"])[:80], predefined_type="INTERNAL")
         ops(api.attribute.edit_attributes, product=space, attributes={"LongName": sp.get("type", "other")})

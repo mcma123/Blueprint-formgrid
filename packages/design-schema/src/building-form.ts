@@ -160,6 +160,8 @@ const baseFormBuildingSchema = z.object({
           type: z.enum(ROOM_TYPES).default("other"),
           level: id,
           outline: outlineSchema,
+          /** Voids inside the room (a stair opening, a light well). */
+          holes: z.array(outlineSchema).max(20).optional(),
           height: pos.optional(),
         }),
       )
@@ -334,6 +336,48 @@ export function outlineArea(o: FormOutline): number {
     cur = s.to;
   }
   return Math.abs(a);
+}
+
+/** Unit tangent at the start (t = 0) or end (t = 1) of a segment starting at `from`. */
+function segTangent(from: Pt, s: FormPath["segments"][number], end: boolean): Pt {
+  if (s.type === "line") {
+    const l = Math.hypot(s.to[0] - from[0], s.to[1] - from[1]) || 1;
+    return [(s.to[0] - from[0]) / l, (s.to[1] - from[1]) / l];
+  }
+  const a = arc3(from, s.through, s.to);
+  if (!a) return [1, 0];
+  const ang = a.a0 + (end ? a.sweep : 0);
+  const k = Math.sign(a.sweep) || 1;
+  return [-Math.sin(ang) * k, Math.cos(ang) * k];
+}
+
+/**
+ * Distances along a path where it changes direction (joints whose tangents differ by more
+ * than 1°); smooth joints, such as the two arcs of a circle, are not corners. A closed path's
+ * start counts as a corner unless it joins smoothly.
+ */
+export function wallCorners(p: FormPath): number[] {
+  const out: number[] = [];
+  let cur: Pt = p.start;
+  let acc = 0;
+  const segs = p.segments;
+  const lens: number[] = [];
+  for (const s of segs) {
+    const a = s.type === "arc" ? arc3(cur, s.through, s.to) : null;
+    lens.push(a ? a.r * Math.abs(a.sweep) : Math.hypot(s.to[0] - cur[0], s.to[1] - cur[1]));
+    cur = s.to;
+  }
+  const starts: Pt[] = [p.start, ...segs.map((s) => s.to)];
+  const bend = (i: number, j: number) => {
+    const t1 = segTangent(starts[i]!, segs[i]!, true);
+    const t2 = segTangent(starts[j]!, segs[j]!, false);
+    return t1[0] * t2[0] + t1[1] * t2[1] < Math.cos(Math.PI / 180);
+  };
+  for (let i = 0; i + 1 < segs.length; i++) {
+    acc += lens[i]!;
+    if (bend(i, i + 1)) out.push(acc);
+  }
+  return out;
 }
 
 function segmentsCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
@@ -569,6 +613,9 @@ export const formBuildingSpecificationSchema = baseFormBuildingSchema.superRefin
         message: `unknown level "${sp.level}"`,
       });
     checkOutline(sp.outline, ["building", "spaces", i, "outline"], issues);
+    (sp.holes ?? []).forEach((h, k) =>
+      checkOutline(h, ["building", "spaces", i, "holes", k], issues),
+    );
   });
   b.openings.forEach((o, i) => {
     const where = ["building", "openings", i];
@@ -583,6 +630,15 @@ export const formBuildingSpecificationSchema = baseFormBuildingSchema.superRefin
       issues.push({
         path: [...where, "distance"],
         message: `a ${o.width} m opening centred ${o.distance} m along the wall does not fit its ${len.toFixed(3)} m length`,
+      });
+    // An opening is a straight cut: it must not span a corner where the wall changes direction.
+    const corner = wallCorners(w.path).find(
+      (c) => c > o.distance - o.width / 2 + 1e-9 && c < o.distance + o.width / 2 - 1e-9,
+    );
+    if (corner !== undefined)
+      issues.push({
+        path: [...where, "distance"],
+        message: `the opening spans a corner of its wall (at ${corner.toFixed(3)} m along it): move it along the wall`,
       });
     const sill = o.sill ?? (o.kind === "window" ? 0.9 : 0);
     if (sill + o.height > w.height + 1e-9)
@@ -656,7 +712,7 @@ export function formBuildingExpectation(spec: FormBuildingSpecification) {
     rooms: b.spaces.map((sp) => ({
       id: sp.id,
       name: sp.name,
-      netM2: outlineArea(sp.outline),
+      netM2: outlineArea(sp.outline) - (sp.holes ?? []).reduce((a, h) => a + outlineArea(h), 0),
     })),
     openings: b.openings.map((o) => ({
       id: o.id,

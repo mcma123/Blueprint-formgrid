@@ -1,4 +1,6 @@
-import { isFormBuilding } from "@formgrid/design-schema";
+import { applyComponentEdits, isFormBuilding, toMillimetres } from "@formgrid/design-schema";
+import { FormPreview } from "../../components/viewer/FormPreview";
+import { FormPartEditor, type Op, type PickField } from "./FormPartEditor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -232,11 +234,12 @@ export function Studio() {
   const dragging = useRef(false);
   const moveStart = useRef<CadPoint | null>(null);
   const recordEdit = useCallback(
-    (e: ComponentEdit, drag?: { final: boolean }) => {
+    (e: ComponentEdit, drag?: { final: boolean }, label?: string) => {
       const name = baseSpec?.components.find((c) => c.id === e.componentId)?.name ?? e.componentId;
       const next = mergeEdit(canvasEdits.value, e);
-      if (drag && dragging.current) canvasEdits.replace(next, describeEdit(e, name));
-      else canvasEdits.push(next, describeEdit(e, name));
+      const text = label ? `${name}: ${label}` : describeEdit(e, name);
+      if (drag && dragging.current) canvasEdits.replace(next, text);
+      else canvasEdits.push(next, text);
       dragging.current = !!drag && !drag.final;
       setApplyError(null);
     },
@@ -256,6 +259,85 @@ export function Studio() {
       setApplying(false);
     }
   };
+  // Free-form parts (Phase 10): the operations editor, its preview, and point picking.
+  const formComponent = useMemo(() => {
+    if (!baseSpec) return null;
+    const picked = editComponent
+      ? baseSpec.components.find((c) => c.id === editComponent)
+      : undefined;
+    if (picked?.type === "form") return picked;
+    const only = baseSpec.components.length === 1 ? baseSpec.components[0]! : undefined;
+    return only?.type === "form" ? only : null;
+  }, [baseSpec, editComponent]);
+  const mmPerUnit = baseSpec ? toMillimetres(1, baseSpec.units) : 1;
+  const formOps = useMemo<Op[]>(() => {
+    if (!formComponent) return [];
+    const e = [...canvasEdits.value]
+      .reverse()
+      .find((x) => x.op === "form" && x.componentId === formComponent.id);
+    return ((e?.op === "form" ? e.operations : formComponent.form?.operations) ?? []) as Op[];
+  }, [formComponent, canvasEdits.value]);
+  const formProblems = useMemo(() => {
+    const m = new Map<number, string[]>();
+    if (!formComponent || !baseSpec || canvasEdits.count === 0) return m;
+    try {
+      const r = resolveMechanicalComponents(applyComponentEdits(baseSpec, canvasEdits.value));
+      if (!r.ok)
+        for (const i of r.issues) {
+          const at = /operations\.(\d+)/.exec(i.path);
+          const k = at ? Number(at[1]) : -1;
+          m.set(k, [...(m.get(k) ?? []), i.message]);
+        }
+    } catch (e) {
+      m.set(-1, [e instanceof Error ? e.message : String(e)]);
+    }
+    return m;
+  }, [formComponent, baseSpec, canvasEdits.value, canvasEdits.count]);
+  const [formSel, setFormSel] = useState<number | null>(null);
+  const [picking, setPicking] = useState<PickField | null>(null);
+  useEffect(() => {
+    if (!editMode) {
+      setPicking(null);
+      setFormSel(null);
+    }
+  }, [editMode]);
+  useEffect(() => {
+    if (!picking) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setPicking(null);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [picking]);
+  const editForm = (ops: Op[], label: string, drag?: { final: boolean }) => {
+    if (formComponent)
+      recordEdit({ componentId: formComponent.id, op: "form", operations: ops }, drag, label);
+  };
+  const onViewerPoint = (p: CadPoint) => {
+    if (picking && formComponent) {
+      const pt = p.map((v) => +(v / mmPerUnit).toFixed(6));
+      editForm(
+        formOps.map((o, i) =>
+          i === picking.index
+            ? { ...o, [picking.field]: [...((o[picking.field] as number[][]) ?? []), pt] }
+            : o,
+        ),
+        `step ${picking.index + 1}: picked a point`,
+      );
+      setPicking(null);
+      return;
+    }
+    addMeasurePoint(p);
+  };
+  // Buildings (Phase 10): "Edit design" opens the plan editor on the drawings, with the
+  // element picked in the 3D view selected.
+  const buildingEditable =
+    canEdit &&
+    project?.category === "architectural" &&
+    !!revision?.building &&
+    !!revision.specification &&
+    revision._id === currentId;
+  const [archEdit, setArchEdit] = useState(0);
+  const archSelection =
+    revision?.building?.elements.find((e) => e.name === selected)?.specId ?? null;
   const [view, setView] = useState<ViewCommand>({ preset: "iso", nonce: 0 });
   const viewport = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -358,6 +440,8 @@ export function Studio() {
           selectedRoom={selectedRoom}
           onSelectRoom={setSelectedRoom}
           editProjectId={canEdit && revision && revision._id === currentId ? projectId : undefined}
+          openEdit={archEdit}
+          editSelection={archSelection}
         />
       );
     if (mode === "validation") return <ValidationView revision={revisionId ? revision : null} />;
@@ -397,55 +481,78 @@ export function Studio() {
             isolated={isolated}
             onBodies={onBodies}
             section={section}
-            measureMode={measureMode}
-            measurePoints={measurePoints}
-            onMeasurePoint={addMeasurePoint}
+            measureMode={picking ? "distance" : measureMode}
+            measurePoints={picking ? [] : measurePoints}
+            onMeasurePoint={onViewerPoint}
             overlay={
-              editTarget
+              editMode && formComponent
                 ? ({ cadToWorld }) => (
-                    <EditHandles
+                    <FormPreview
                       cadToWorld={cadToWorld}
-                      box={{ min: editTarget.min, max: editTarget.max }}
-                      preview={previewBox(editTarget, preview.spec)}
-                      axes={editTarget.axes.map((a) => ({
-                        ...a,
-                        pendingMm: pendingPart?.values[a.key] ?? a.valueMm,
-                      }))}
-                      movable={!!editTarget.position}
-                      color={colors.selected}
-                      onSize={(key, mm, final) =>
-                        recordEdit(
-                          {
-                            componentId: editTarget.componentId,
-                            op: "param",
-                            key,
-                            value: mm,
-                            unit: "mm",
-                          },
-                          { final },
-                        )
-                      }
-                      onMove={(delta, final) => {
-                        const cur = pendingPart?.position ?? editTarget.position ?? [0, 0, 0];
-                        const start = moveStart.current ?? cur;
-                        moveStart.current = final ? null : start;
-                        recordEdit(
-                          {
-                            componentId: editTarget.componentId,
-                            op: "placement",
-                            position: [
-                              +(start[0] + delta[0]).toFixed(3),
-                              +(start[1] + delta[1]).toFixed(3),
-                              +(start[2] + delta[2]).toFixed(3),
-                            ],
-                            unit: "mm",
-                          },
+                      operations={formOps}
+                      mmPerUnit={mmPerUnit}
+                      selected={formSel}
+                      onMove={(i, field, at, final) => {
+                        const v = at.map((x) => +(x / mmPerUnit).toFixed(6));
+                        editForm(
+                          formOps.map((o, k) => {
+                            if (k !== i) return o;
+                            if (field === "plane.origin")
+                              return { ...o, plane: { ...(o.plane as object), origin: v } };
+                            if (o.op === "revolve") return { ...o, center: [v[0], v[1]] };
+                            return { ...o, [field]: v };
+                          }),
+                          `step ${i + 1}: moved`,
                           { final },
                         );
                       }}
                     />
                   )
-                : undefined
+                : editTarget
+                  ? ({ cadToWorld }) => (
+                      <EditHandles
+                        cadToWorld={cadToWorld}
+                        box={{ min: editTarget.min, max: editTarget.max }}
+                        preview={previewBox(editTarget, preview.spec)}
+                        axes={editTarget.axes.map((a) => ({
+                          ...a,
+                          pendingMm: pendingPart?.values[a.key] ?? a.valueMm,
+                        }))}
+                        movable={!!editTarget.position}
+                        color={colors.selected}
+                        onSize={(key, mm, final) =>
+                          recordEdit(
+                            {
+                              componentId: editTarget.componentId,
+                              op: "param",
+                              key,
+                              value: mm,
+                              unit: "mm",
+                            },
+                            { final },
+                          )
+                        }
+                        onMove={(delta, final) => {
+                          const cur = pendingPart?.position ?? editTarget.position ?? [0, 0, 0];
+                          const start = moveStart.current ?? cur;
+                          moveStart.current = final ? null : start;
+                          recordEdit(
+                            {
+                              componentId: editTarget.componentId,
+                              op: "placement",
+                              position: [
+                                +(start[0] + delta[0]).toFixed(3),
+                                +(start[1] + delta[1]).toFixed(3),
+                                +(start[2] + delta[2]).toFixed(3),
+                              ],
+                              unit: "mm",
+                            },
+                            { final },
+                          );
+                        }}
+                      />
+                    )
+                  : undefined
             }
             className="absolute inset-0"
             ariaLabel={`3D model of ${project.name}, revision ${revision?.number ?? ""}`}
@@ -623,12 +730,21 @@ export function Studio() {
                 })}
               </span>
             )}
-            {canvasEditable && (
+            {(canvasEditable || buildingEditable) && (
               <button
                 aria-pressed={editMode}
                 data-testid="edit-toggle"
-                title="Edit on the canvas: drag handles, type sizes, move parts"
+                title={
+                  buildingEditable
+                    ? "Edit the building by hand: walls, domes, openings, rooms and levels"
+                    : "Edit the design by hand: drag handles, type sizes, change steps"
+                }
                 onClick={() => {
+                  if (buildingEditable) {
+                    setArchEdit((n) => n + 1);
+                    setMode("architecture");
+                    return;
+                  }
                   setEditMode((m) => !m);
                   setMeasureMode("off");
                   setMeasurePoints([]);
@@ -638,7 +754,7 @@ export function Studio() {
                   editMode && "border-[var(--ws-accent)] text-[var(--ws-accent)]",
                 )}
               >
-                <PencilRuler size={12} aria-hidden /> Edit
+                <PencilRuler size={12} aria-hidden /> Edit design
               </button>
             )}
             <button
@@ -679,7 +795,22 @@ export function Studio() {
             {section && <p>Section: display clipping only, not an engine section</p>}
           </div>
         )}
-        {modelUrl && editMode && (
+        {modelUrl && editMode && formComponent && (
+          <div className="absolute top-14 left-3 z-10">
+            <FormPartEditor
+              operations={formOps}
+              unit={baseSpec?.units ?? "mm"}
+              mmPerUnit={mmPerUnit}
+              selected={formSel}
+              onSelect={setFormSel}
+              problems={formProblems}
+              picking={picking}
+              onPick={setPicking}
+              onChange={(ops, label) => editForm(ops, label)}
+            />
+          </div>
+        )}
+        {modelUrl && editMode && !formComponent && (
           <div className="absolute top-14 left-3 z-10">
             <PartEditPanel
               target={editTarget}

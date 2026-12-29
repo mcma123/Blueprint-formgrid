@@ -250,6 +250,7 @@ export function describeEdit(e: ComponentEdit, name: string): string {
   if (e.op === "param")
     return `${name}: ${PARAM_LABEL[e.key] ?? e.key} ${e.value === null ? "removed" : `${+(+e.value).toFixed(3)} ${e.unit ?? "mm"}`}`;
   if (e.op === "quantity") return `${name}: quantity ${e.quantity}`;
+  if (e.op === "form") return `${name}: ${e.operations.length} free-form steps edited`;
   if (e.position)
     return `${name}: moved to (${e.position.map((v) => +v.toFixed(2)).join(", ")}) mm`;
   return `${name}: rotation ${e.rotation ? `${e.rotation.angleDeg}° about ${e.rotation.axis}` : "cleared"}`;

@@ -25,14 +25,23 @@ export function ArchitectureView({
   selectedRoom,
   onSelectRoom,
   editProjectId,
+  openEdit = 0,
+  editSelection = null,
 }: {
   revision: RevisionDetail | null | undefined;
   selectedRoom: string | null;
   onSelectRoom: (id: string | null) => void;
   /** Set when the user may edit this (current) revision's plan (Phase 8). */
   editProjectId?: Id<"projects"> | undefined;
+  /** Bumped by the studio's "Edit design" button: opens the editor sheet (Phase 10). */
+  openEdit?: number;
+  /** An element picked in the 3D view, preselected in the free-form editor. */
+  editSelection?: string | null;
 }) {
-  const [sheet, setSheet] = useState<Sheet>("plan");
+  const [sheet, setSheet] = useState<Sheet>(openEdit > 0 && editProjectId ? "edit" : "plan");
+  useEffect(() => {
+    if (openEdit > 0 && editProjectId) setSheet("edit");
+  }, [openEdit, editProjectId]);
   const download = useDownloader();
   const [dlError, setDlError] = useState<string | null>(null);
   if (revision === undefined)
@@ -62,7 +71,7 @@ export function ArchitectureView({
             { id: "elevations", label: "Elevations" },
             { id: "section", label: "Section A–A" },
             { id: "schedule", label: `Room schedule (${b.spaces.length})` },
-            ...(editProjectId ? [{ id: "edit" as const, label: "Edit plan" }] : []),
+            ...(editProjectId ? [{ id: "edit" as const, label: "Edit design" }] : []),
           ]}
         />
         <span className="data ml-auto text-[10.5px] text-[var(--ws-muted)]">
@@ -86,7 +95,11 @@ export function ArchitectureView({
       {dlError && <p className="px-3 py-1 text-[12px] text-err">{dlError}</p>}
       <div className="min-h-0 flex-1">
         {sheet === "edit" && editProjectId ? (
-          <PlanEditor revision={revision} projectId={editProjectId} />
+          <PlanEditor
+            revision={revision}
+            projectId={editProjectId}
+            initialSelection={editSelection}
+          />
         ) : sheet === "schedule" || sheet === "edit" ? (
           <RoomSchedule
             revision={revision}

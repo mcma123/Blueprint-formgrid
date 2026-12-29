@@ -922,6 +922,49 @@
 
 ---
 
+## Phase 10 — Continue the AI's draft by hand
+
+**Goal:** Any design the agent drafted, or the user made, can be continued manually with full tools: an **Edit design** button on every design, typed values, drag handles, add/delete/reorder, a labelled preview, and Apply to rebuild. Requested 2026-12-29. The owner chose: free-form parts with a live 3D preview; rectangular buildings get **Make free-form**.
+
+> Ground rules: as Phase 8, edits are pending previews; Apply goes through the backend's own validation and the engine rebuilds and measures a new revision.
+
+### 10.1 Entry point
+- [x] 10.1.1 **Edit design** in the viewport toolbar for parts and buildings (editors, current revision); buildings open Architecture → Edit design with the element picked in 3D preselected
+- [x] 10.1.2 User guide `docs/user-guide/editing.md`
+
+### 10.2 Free-form buildings
+- [x] 10.2.1 Pure edit operations: move (arcs, cuts), duplicate (with hosted openings, fresh ids), delete (with openings), path point / arc point / straight↔arc / split / remove point, templates (10 element kinds), openings, spaces, levels; validation mapped to items
+  > `packages/design-schema/src/form-building-edit.ts`; tests in `test/form-edit.test.ts`.
+- [x] 10.2.2 Editor: element tree per level, SVG plan with drag handles (points, arc points, centres, radii, moving elements, sliding openings, 50 mm / Shift 1 mm snap), inspector with every value, cuts, openings, spaces and levels
+  > `apps/web/src/pages/studio/FormBuildingEditor.tsx`, `formFields.tsx`.
+- [x] 10.2.3 `modifyBuilding` accepts 2.0 (and 1.0 → 2.0), refuses stale, unchanged, invalid and 2.0 → 1.0
+  > `tests/convex/canvas.test.ts`.
+- [x] 10.2.4 Openings may not span a wall corner (smooth joints allowed); new ones go mid-way along the longest piece
+  > Found live: a window centred on a ring wall's corner failed validation after building; now refused before it.
+
+### 10.3 Free-form parts
+- [x] 10.3.1 Step editor: every value typed, profiles of lines and arcs, add/reorder/duplicate/delete, add/cut/intersect, pick points on the model for fillet, chamfer and shell
+  > `apps/web/src/pages/studio/FormPartEditor.tsx`.
+- [x] 10.3.2 3D preview of every step ("Preview — not built"; additions blue, cuts red) and a move gizmo snapping 1 mm
+  > `apps/web/src/components/viewer/FormPreview.tsx`; the gizmo is drawn outside the mm→m frame (found live: it was 1000× too small).
+- [x] 10.3.3 Canvas edit `form` replaces a part's steps; free-form parts rebuild whenever their steps differ
+  > Found by test: the change detection saw no parameters and refused the edit as "no change".
+
+### 10.4 Make free-form
+- [x] 10.4.1 `buildingToForm`: ring walls, interior runs, net room outlines (with holes for stair voids), slab and roof regions, structure, stairs
+  > `packages/design-schema/src/building-convert.ts`; exact room areas for all 4 fixtures (golden files).
+- [x] 10.4.2 Engine check: converted buildings measure the same room areas, extent, doors, windows and material volume
+  > `apps/bim-worker/tests/test_convert.py` (3 fixtures, incl. the two-storey house).
+
+### Phase 10 Exit Gate
+- [x] Browser checks (`UI_ONLY=manual`, local stack, real engines), 13 passed:
+  - room building → Make free-form → Apply: same 30.78 m²;
+  - free-form editor: window added and wall raised → Apply: windows 3 → 4;
+  - free-form part: diameter typed, preview shown → Apply: engine measures 30 mm.
+- [ ] The same in the deployed app (after the push)
+
+---
+
 ## Cross-cutting checklists (keep checking every phase)
 
 ### X.1 Security (§21)
@@ -1015,3 +1058,4 @@
 | 2026-12-28 | Phase 8 | Added and completed Phase 8 (direct editing on the canvas): 8.1–8.5 and all 4 exit-gate items, verified live with the CAD and BIM engines (21 browser checks) | Claude |
 | 2026-12-29 | Phase 6 | Added `STORAGE_BACKEND=convex`: files in Convex file storage behind the same signed links (convex/storageHttp.ts, 3 tests, verified live on the cloud dev deployment). Agent deployed on DokPloy and connected to Convex cloud | Claude |
 | 2026-12-29 | Phase 9 | Added Phase 9 (free-form design): free-form buildings (2.0) and parts (`form`), agents author the geometry, review/repair loop; 9.1–9.5 done and verified locally with both engines and DeepSeek; deployed exit-gate item open | Claude |
+| 2026-12-29 | Phase 10 | Added Phase 10 (continue drafts by hand): Edit design everywhere, free-form building and part editors, Make free-form; 13 browser checks and engine tests pass locally; deployed item open | Claude |

@@ -8,6 +8,7 @@ import {
   LENGTH_UNITS,
   MECHANICAL_COMPONENT_TYPES,
   PARAMETER_GROUP,
+  parseAnyBuilding,
   parseBuildingSpecification,
 } from "@formgrid/design-schema";
 import { mutation, query } from "./_generated/server";
@@ -170,6 +171,7 @@ const canvasEdit = v.union(
     rotation: v.optional(v.union(v.object({ axis, angleDeg: angle }), v.null())),
   }),
   v.object({ componentId: v.string(), op: v.literal("quantity"), quantity: v.number() }),
+  v.object({ componentId: v.string(), op: v.literal("form"), operations: v.array(v.any()) }),
 );
 
 /**
@@ -197,7 +199,7 @@ export const applyCanvasEdits = mutation({
     const edits: ComponentEdit[] = [];
     for (const e of args.edits) {
       if (
-        e.op !== "quantity" &&
+        (e.op === "param" || e.op === "placement") &&
         e.unit !== undefined &&
         !(LENGTH_UNITS as readonly string[]).includes(e.unit)
       )
@@ -219,6 +221,12 @@ export const applyCanvasEdits = mutation({
           key: e.key,
           value: e.value,
           ...(e.unit ? { unit: e.unit as (typeof LENGTH_UNITS)[number] } : {}),
+        });
+      } else if (e.op === "form") {
+        edits.push({
+          componentId: e.componentId,
+          op: "form",
+          operations: e.operations as unknown[],
         });
       } else edits.push(e);
     }
@@ -252,8 +260,10 @@ export const applyCanvasEdits = mutation({
 });
 
 /**
- * Floor-plan editor (Phase 8): the edited building specification, sent against the revision
- * the user started from. Validated exactly like the building form before IfcOpenShell rebuilds.
+ * Floor-plan editor (Phase 8) and free-form building editor (Phase 10): the edited building
+ * specification, either version, sent against the revision the user started from. A 1.0 base
+ * may become 2.0 ("Make free-form"); a 2.0 building stays 2.0. Validated exactly like every
+ * other building before IfcOpenShell rebuilds.
  */
 export const modifyBuilding = mutation({
   args: {
@@ -273,13 +283,13 @@ export const modifyBuilding = mutation({
       );
     const rev = await ctx.db.get(args.baseRevisionId);
     const baseDoc = rev ? await ctx.db.get(rev.specificationId) : null;
-    const base = baseDoc ? parseBuildingSpecification(baseDoc.spec) : null;
+    const base = baseDoc ? parseAnyBuilding(baseDoc.spec) : null;
     if (!base?.ok)
       throw appError(
         "INVALID_STATE",
         "the current revision's building specification is not readable",
       );
-    const parsed = parseBuildingSpecification(args.spec);
+    const parsed = parseAnyBuilding(args.spec);
     if (!parsed.ok)
       throw appError(
         "INVALID_INPUT",
@@ -288,14 +298,22 @@ export const modifyBuilding = mutation({
           .join("; ")
           .slice(0, 1500),
       );
-    if (JSON.stringify(parsed.spec.building) === JSON.stringify(base.spec.building))
+    if (base.spec.schemaVersion === "2.0" && parsed.spec.schemaVersion !== "2.0")
+      throw appError("INVALID_INPUT", "a free-form building stays free-form");
+    if (
+      parsed.spec.schemaVersion === base.spec.schemaVersion &&
+      JSON.stringify(parsed.spec.building) === JSON.stringify(base.spec.building)
+    )
       throw appError("INVALID_INPUT", "the plan has no changes");
     const summary = args.summary.replace(/\s+/g, " ").trim().slice(0, 400) || "plan edited";
+    const prefix = parsed.spec.schemaVersion === "2.0" ? "Edited by hand:" : "Edited on the plan:";
     const spec = {
       ...parsed.spec,
       requirements: [
-        ...parsed.spec.requirements.filter((r) => !r.startsWith("Edited on the plan:")),
-        `Edited on the plan: ${summary}`,
+        ...parsed.spec.requirements.filter(
+          (r) => !r.startsWith("Edited on the plan:") && !r.startsWith("Edited by hand:"),
+        ),
+        `${prefix} ${summary}`,
       ].slice(-50),
     };
     return enqueueBuildingBuild(ctx, {

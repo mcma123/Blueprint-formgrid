@@ -190,6 +190,14 @@ export function diffSpecifications(
         c.type === "bentRod" ||
         c.type === "imported",
     ) || sp.parameters.cornerRadius !== undefined;
+  // Free-form parts (Phase 9/10) have no flat parameters to compare: any change to their
+  // operations is a rebuild from the edited steps (identical steps fall through to NO_CHANGE).
+  const free = (sp: DesignSpecification) => sp.components.some((c) => c.type === "form");
+  if (
+    (free(parent) || free(next)) &&
+    JSON.stringify(parent.components) !== JSON.stringify(next.components)
+  )
+    return { ok: false, reason: "free-form parts are rebuilt from their edited steps" };
   if (rounded(parent) || rounded(next))
     return {
       ok: false,
@@ -307,7 +315,9 @@ export type ComponentEdit =
       unit?: LengthUnit;
       rotation?: { axis: "X" | "Y" | "Z"; angleDeg: 0 | 90 | 180 | 270 } | null;
     }
-  | { componentId: string; op: "quantity"; quantity: number };
+  | { componentId: string; op: "quantity"; quantity: number }
+  /** Phase 10: replace a free-form part's operations (checked by the resolver afterwards). */
+  | { componentId: string; op: "form"; operations: unknown[] };
 
 /**
  * Apply canvas edits (Phase 8) to any component of a specification. Values are checked here
@@ -339,6 +349,11 @@ export function applyComponentEdits(
         const mm = toMillimetres(e.value, e.unit ?? next.units);
         c.parameters = { ...c.parameters, [e.key]: roundTo(fromMillimetres(mm, next.units), 9) };
       }
+    } else if (e.op === "form") {
+      if (c.type !== "form") throw new RangeError(`"${e.componentId}" is not a free-form part`);
+      if (!Array.isArray(e.operations) || e.operations.length < 1 || e.operations.length > 60)
+        throw new RangeError("a free-form part has 1 to 60 operations");
+      c.form = { operations: JSON.parse(JSON.stringify(e.operations)) as unknown[] };
     } else if (e.op === "quantity") {
       if (!(Number.isInteger(e.quantity) && e.quantity >= 1 && e.quantity <= 10000))
         throw new RangeError("quantity must be a whole number from 1 to 10000");
@@ -366,6 +381,8 @@ export function describeComponentEdits(edits: ComponentEdit[]): string {
       if (e.op === "param")
         return `${e.componentId}.${e.key}=${e.value === null ? "removed" : `${e.value}${e.unit ? " " + e.unit : ""}`}`;
       if (e.op === "quantity") return `${e.componentId} quantity=${e.quantity}`;
+      if (e.op === "form")
+        return `${e.componentId} operations edited (${e.operations.length} steps)`;
       const parts: string[] = [];
       if (e.position) parts.push(`at (${e.position.join(", ")})${e.unit ? " " + e.unit : ""}`);
       if (e.rotation === null) parts.push("rotation cleared");

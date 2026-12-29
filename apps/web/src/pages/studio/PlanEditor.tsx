@@ -7,8 +7,10 @@ import {
   deleteOpening,
   deleteRoom,
   moveRoom,
-  isFormBuilding,
+  buildingToForm,
   parseBuildingSpecification,
+  parseFormBuilding,
+  type FormBuildingSpecification,
   resizeRoom,
   ROOM_TYPES,
   setOpening,
@@ -29,6 +31,7 @@ import type { Id } from "../../../../../convex/_generated/dataModel";
 import { errorText } from "../../lib/errors";
 import { cn } from "../../lib/cn";
 import { ApplyBar } from "./ApplyBar";
+import { FormBuildingEditor } from "./FormBuildingEditor";
 import { useEditHistory } from "./useEditHistory";
 import type { RevisionDetail } from "./types";
 
@@ -57,9 +60,12 @@ const GRIDS = [
 export function PlanEditor({
   revision,
   projectId,
+  initialSelection,
 }: {
   revision: RevisionDetail;
   projectId: Id<"projects">;
+  /** An element picked in the 3D view (free-form buildings). */
+  initialSelection?: string | null;
 }) {
   const base = useMemo(() => {
     const r = revision.specification
@@ -67,13 +73,47 @@ export function PlanEditor({
       : null;
     return r?.ok ? r.spec : null;
   }, [revision.specification]);
-  if (!base && isFormBuilding(revision.specification?.spec))
+  const form = useMemo(() => {
+    const r = revision.specification ? parseFormBuilding(revision.specification.spec) : null;
+    return r?.ok ? r.spec : null;
+  }, [revision.specification]);
+  // "Make free-form": the room layout converted to an equivalent free-form building, edited
+  // as a pending change until it is applied (the room-based revision stays in the history).
+  const [converted, setConverted] = useState<FormBuildingSpecification | null>(null);
+  if (form)
     return (
-      <p className="p-6 text-[13px] text-[var(--ws-muted)]">
-        This is a free-form building: its walls, domes and other elements were authored
-        individually, so the room plan editor does not apply. Edit it through the chat: tell the
-        agent what to change and the engine rebuilds and re-measures it.
-      </p>
+      <FormBuildingEditor
+        key={revision._id}
+        base={form}
+        revisionId={revision._id}
+        projectId={projectId}
+        initialSelection={initialSelection ?? null}
+      />
+    );
+  if (base && converted)
+    return (
+      <div className="flex h-full flex-col">
+        <p className="border-b border-[var(--ws-border)] bg-[var(--ws-panel)] px-3 py-1.5 text-[11.5px]">
+          Free-form copy of this building (same walls, rooms, openings, slab and roof). Change
+          anything, then Apply to build it as a new revision.{" "}
+          <button
+            onClick={() => setConverted(null)}
+            className="text-[var(--ws-accent)] hover:underline"
+          >
+            Back to the room plan
+          </button>
+        </p>
+        <div className="min-h-0 flex-1">
+          <FormBuildingEditor
+            key={`${revision._id}:converted`}
+            base={converted}
+            revisionId={revision._id}
+            projectId={projectId}
+            fromVersion1
+            onCancel={() => setConverted(null)}
+          />
+        </div>
+      </div>
     );
   if (!base)
     return (
@@ -81,7 +121,25 @@ export function PlanEditor({
         This revision's building specification could not be read, so its plan cannot be edited.
       </p>
     );
-  return <Editor key={revision._id} base={base} revisionId={revision._id} projectId={projectId} />;
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-[var(--ws-border)] bg-[var(--ws-panel)] px-3 py-1.5 text-[11.5px]">
+        <span className="text-[var(--ws-muted)]">
+          Room plan: rectangular rooms. For curved walls, domes and any other form:
+        </span>
+        <button
+          data-testid="make-free-form"
+          onClick={() => setConverted(buildingToForm(base))}
+          className="label-tech border border-[var(--ws-accent)] px-2 py-0.5 text-[9.5px] text-[var(--ws-accent)]"
+        >
+          Make free-form
+        </button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <Editor key={revision._id} base={base} revisionId={revision._id} projectId={projectId} />
+      </div>
+    </div>
+  );
 }
 
 function Editor({

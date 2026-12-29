@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import studio from "../../packages/design-schema/fixtures/buildings/single-storey-openings.json" with { type: "json" };
+import { buildingToForm, parseBuildingSpecification } from "../../packages/design-schema/src/index";
 import { setup, signUp, WORKER_SECRET } from "./setup";
 
 type T = ReturnType<typeof setup>;
@@ -283,6 +284,169 @@ describe("canvas edits (Phase 8)", () => {
           projectId,
           baseRevisionId: rev1,
           edits: [{ componentId: "x", op: "quantity", quantity: 1 }],
+        }),
+      ),
+    ).toBe("INVALID_INPUT");
+  });
+});
+
+describe("manual editing of free-form designs (Phase 10)", () => {
+  it("makes a room building free-form, then edits it by hand; every gate still applies", async () => {
+    const t = setup();
+    const alice = await signUp(t, "alice");
+    const bob = await signUp(t, "bob");
+    const projectId = await alice.mutation(api.projects.create, {
+      name: "Studio",
+      category: "architectural",
+    });
+    await alice.mutation(api.specifications.submitBuilding, { projectId, spec: studio });
+    const rev1 = await completeBim(t);
+    const v1 = parseBuildingSpecification(studio);
+    if (!v1.ok) throw new Error("fixture");
+    const form = buildingToForm(v1.spec);
+
+    // Make free-form: 1.0 → 2.0 is accepted and queued as a rebuild.
+    await alice.mutation(api.specifications.modifyBuilding, {
+      projectId,
+      baseRevisionId: rev1,
+      spec: form,
+      summary: "made free-form",
+    });
+    let spec = await latestSpec(t, projectId);
+    expect(spec.schemaVersion).toBe("2.0");
+    expect(JSON.stringify(spec.requirements)).toContain("Edited by hand: made free-form");
+    const rev2 = await completeBim(t);
+
+    // Same building again: refused. Stale base: refused. A viewer: refused. Invalid: refused.
+    expect(
+      await errorCode(
+        alice.mutation(api.specifications.modifyBuilding, {
+          projectId,
+          baseRevisionId: rev2,
+          spec: form,
+          summary: "x",
+        }),
+      ),
+    ).toBe("INVALID_INPUT");
+    const taller = {
+      ...form,
+      building: {
+        ...form.building,
+        levels: form.building.levels.map((l) => ({ ...l, height: l.height + 0.5 })),
+      },
+    };
+    expect(
+      await errorCode(
+        alice.mutation(api.specifications.modifyBuilding, {
+          projectId,
+          baseRevisionId: rev1,
+          spec: taller,
+          summary: "x",
+        }),
+      ),
+    ).toBe("INVALID_STATE");
+    await alice
+      .mutation(api.sharing.invite, { projectId, username: "bob", role: "viewer" })
+      .catch(() => undefined);
+    expect(
+      await errorCode(
+        bob.mutation(api.specifications.modifyBuilding, {
+          projectId,
+          baseRevisionId: rev2,
+          spec: taller,
+          summary: "x",
+        }),
+      ),
+    ).not.toBe("no error");
+    const broken = {
+      ...form,
+      building: { ...form.building, openings: [{ ...form.building.openings[0]!, host: "nope" }] },
+    };
+    expect(
+      await errorCode(
+        alice.mutation(api.specifications.modifyBuilding, {
+          projectId,
+          baseRevisionId: rev2,
+          spec: broken,
+          summary: "x",
+        }),
+      ),
+    ).toBe("INVALID_INPUT");
+    // A free-form building cannot go back to rooms.
+    expect(
+      await errorCode(
+        alice.mutation(api.specifications.modifyBuilding, {
+          projectId,
+          baseRevisionId: rev2,
+          spec: studio,
+          summary: "x",
+        }),
+      ),
+    ).toBe("INVALID_INPUT");
+
+    // A valid hand edit queues exactly one build.
+    await alice.mutation(api.specifications.modifyBuilding, {
+      projectId,
+      baseRevisionId: rev2,
+      spec: taller,
+      summary: "levels taller",
+    });
+    spec = await latestSpec(t, projectId);
+    expect((spec.building as { levels: { height: number }[] }).levels[0]!.height).toBeCloseTo(
+      form.building.levels[0]!.height + 0.5,
+      9,
+    );
+    const jobs = await t.run(async (ctx) =>
+      (await ctx.db.query("designJobs").collect()).filter((j) => j.status === "queued"),
+    );
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("replaces a free-form part's steps through the canvas edit gate", async () => {
+    const t = setup();
+    const alice = await signUp(t, "alice");
+    const projectId = await alice.mutation(api.projects.create, {
+      name: "Knob",
+      category: "mechanical",
+    });
+    const knob = {
+      schemaVersion: "1.0",
+      projectType: "mechanical",
+      name: "Knob",
+      units: "mm",
+      components: [
+        {
+          id: "part",
+          type: "form",
+          name: "Knob",
+          form: { operations: [{ op: "cylinder", base: [0, 0, 0], diameter: 20, height: 10 }] },
+        },
+      ],
+    };
+    await alice.mutation(api.specifications.submitSpec, { projectId, spec: knob });
+    const rev1 = await completeCad(t);
+    const ops = [
+      { op: "cylinder", base: [0, 0, 0], diameter: 30, height: 10 },
+      { op: "cylinder", base: [0, 0, -1], diameter: 6, height: 12, mode: "cut" },
+    ];
+    await alice.mutation(api.specifications.applyCanvasEdits, {
+      projectId,
+      baseRevisionId: rev1,
+      edits: [{ componentId: "part", op: "form", operations: ops }],
+    });
+    const spec = await latestSpec(t, projectId);
+    expect((spec.components as { form: { operations: unknown[] } }[])[0]!.form.operations).toEqual(
+      ops,
+    );
+    expect(JSON.stringify(spec.requirements)).toContain("operations edited (2 steps)");
+    // An invalid step (a first cut) never reaches the engine.
+    const rev2 = await completeCad(t);
+    expect(
+      await errorCode(
+        alice.mutation(api.specifications.applyCanvasEdits, {
+          projectId,
+          baseRevisionId: rev2,
+          edits: [{ componentId: "part", op: "form", operations: [{ ...ops[1]! }] }],
         }),
       ),
     ).toBe("INVALID_INPUT");

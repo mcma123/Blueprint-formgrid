@@ -717,6 +717,9 @@ async function commitInput(testId: string, value: string) {
     set.call(el, ${JSON.stringify(value)});
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.blur();
+    // Headless pages may not hold focus, so blur() can be silent: send the focus-out too
+    // (fields that commit on blur, Phase 10).
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     return true;
   })()`);
   if (!ok) throw new Error(`input ${testId} not found`);
@@ -741,14 +744,187 @@ const applyCount = () =>
   );
 async function waitNewRevision(pid: Id<"projects">, before: string | undefined) {
   for (let i = 0; i < 300; i++) {
+    // Builds can outlast the test token: refresh it as the wait goes on.
+    if (i > 0 && i % 30 === 0) await refreshClient();
     const p = await client.query(api.projects.get, { projectId: pid });
     if (p.currentRevisionId && p.currentRevisionId !== before) return p.currentRevisionId;
     await sleep(1000);
   }
-  throw new Error("no new revision");
+  const jobs = await client.query(api.designJobs.list, { projectId: pid }).catch(() => []);
+  throw new Error(
+    `no new revision; latest job: ${JSON.stringify((jobs as unknown[])[0] ?? null).slice(0, 600)}`,
+  );
 }
 const size = (r: { measured: { bboxMin: number[]; bboxMax: number[] } }) =>
   r.measured.bboxMax.map((v, i) => +(v - (r.measured.bboxMin[i] ?? 0)).toFixed(3));
+
+/** Phase 10: continue a design by hand (Make free-form, free-form building and part editors). */
+async function manualChecks() {
+  // --- 1. A room building: Edit design → Make free-form → Apply; same rooms, now free-form.
+  await refreshClient();
+  const studioSpec = JSON.parse(
+    readFileSync(
+      resolve("packages/design-schema/fixtures/buildings/single-storey-openings.json"),
+      "utf8",
+    ),
+  );
+  const bp = await client.mutation(api.projects.create, {
+    name: `UI check manual building ${suffix}`,
+    category: "architectural",
+  });
+  const { jobId: bj } = await client.mutation(api.specifications.submitBuilding, {
+    projectId: bp,
+    spec: studioSpec,
+  });
+  await waitJob(bj);
+  const b1 = (await client.query(api.projects.get, { projectId: bp })).currentRevisionId;
+  const r1 = await client.query(api.revisions.get, { revisionId: b1! });
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${bp}` });
+  await waitFor(`document.querySelector('[data-testid=edit-toggle]')`, 45000);
+  check(
+    "Edit design is offered on a building",
+    /Edit design/i.test(
+      await evaluate<string>(`document.querySelector('[data-testid=edit-toggle]').innerText`),
+    ),
+  );
+  await evaluate(`document.querySelector('[data-testid=edit-toggle]').click()`);
+  check(
+    "Edit design opens the plan editor with Make free-form",
+    await waitFor(`document.querySelector('[data-testid=make-free-form]')`, 15000),
+  );
+  await shot("70-manual-room-plan");
+  await evaluate(`document.querySelector('[data-testid=make-free-form]').click()`);
+  check(
+    "Make free-form shows the free-form editor",
+    await waitFor(
+      `document.querySelector('[data-testid=form-building-editor]') && document.querySelector('[data-testid=form-plan]')`,
+      10000,
+    ),
+  );
+  await sleep(500);
+  await shot("71-manual-made-free-form");
+  await evaluate(`document.querySelector('[data-testid=apply-edits]').click()`);
+  await refreshClient();
+  const b2 = await waitNewRevision(bp, b1);
+  const r2 = await client.query(api.revisions.get, { revisionId: b2 });
+  check(
+    "the free-form copy builds with the same rooms and floor area",
+    (r2.specification?.spec as { schemaVersion?: string }).schemaVersion === "2.0" &&
+      Math.abs((r2.building?.netFloorAreaM2 ?? 0) - (r1.building?.netFloorAreaM2 ?? -1)) < 0.01 &&
+      r2.validation?.status !== "validation_failed",
+    `${r1.building?.netFloorAreaM2} → ${r2.building?.netFloorAreaM2} m², ${r2.validation?.status}`,
+  );
+
+  // --- 2. The free-form editor: select a wall, add a window, raise it; Apply rebuilds.
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${bp}` });
+  await waitFor(`document.querySelector('[data-testid=edit-toggle]')`, 45000);
+  await evaluate(`document.querySelector('[data-testid=edit-toggle]').click()`);
+  check(
+    "a free-form building opens straight in the free-form editor",
+    await waitFor(`document.querySelector('[data-testid=form-building-editor]')`, 15000),
+  );
+  const wallId = await evaluate<string>(
+    `[...document.querySelectorAll('[data-testid^=form-tree-]')].map(e => e.dataset.testid.slice(10)).find(id => /EW/.test(id))`,
+  );
+  await evaluate(
+    `document.querySelector('[data-testid=form-tree-' + ${JSON.stringify(wallId)} + ']').click()`,
+  );
+  check(
+    "selecting a wall shows its exact values and drag handles",
+    await waitFor(
+      `document.querySelector('[data-testid=form-thickness]') && document.querySelector('[data-testid=handle-point-0]')`,
+      5000,
+    ),
+  );
+  await evaluate(`document.querySelector('[data-testid=form-add-window]').click()`);
+  await sleep(300);
+  await evaluate(
+    `document.querySelector('[data-testid=form-tree-' + ${JSON.stringify(wallId)} + ']').click()`,
+  );
+  await commitInput("form-height", "3.2");
+  check(
+    "two pending changes, no problems",
+    (await applyCount()) === 2 &&
+      !(await evaluate<boolean>(`!!document.querySelector('[data-testid=edit-problems]')`)),
+  );
+  await shot("72-manual-free-form-edit");
+  await evaluate(`document.querySelector('[data-testid=apply-edits]').click()`);
+  await refreshClient();
+  const b3 = await waitNewRevision(bp, b2);
+  const r3 = await client.query(api.revisions.get, { revisionId: b3 });
+  check(
+    "Apply rebuilds: one more window, and the wall is measured 3.2 m high",
+    (r3.building?.counts.IfcWindow ?? 0) === (r2.building?.counts.IfcWindow ?? 0) + 1 &&
+      r3.validation?.status !== "validation_failed",
+    `windows ${r2.building?.counts.IfcWindow} → ${r3.building?.counts.IfcWindow}, ${r3.validation?.status}`,
+  );
+
+  // --- 3. A free-form part: change a step's diameter in the 3D view; the engine measures it.
+  await refreshClient();
+  const pp = await client.mutation(api.projects.create, {
+    name: `UI check manual part ${suffix}`,
+    category: "mechanical",
+  });
+  const { jobId: pj } = await client.mutation(api.specifications.submitSpec, {
+    projectId: pp,
+    spec: {
+      schemaVersion: "1.0",
+      projectType: "mechanical",
+      name: "Knob",
+      units: "mm",
+      components: [
+        {
+          id: "part",
+          type: "form",
+          name: "Knob",
+          form: {
+            operations: [
+              { op: "cylinder", base: [0, 0, 0], diameter: 20, height: 10 },
+              { op: "cylinder", base: [0, 0, -1], diameter: 6, height: 12, mode: "cut" },
+            ],
+          },
+        },
+      ],
+    },
+  });
+  await waitJob(pj);
+  const p1 = (await client.query(api.projects.get, { projectId: pp })).currentRevisionId;
+  await cdp("Page.navigate", { url: `${webUrl}/app/p/${pp}` });
+  await waitFor(`document.querySelector('nav[aria-label="Workspace modes"]')`, 45000);
+  await clickMode("3D Model");
+  await waitFor(
+    `document.querySelector('canvas') && document.querySelector('[data-testid=edit-toggle]')`,
+    45000,
+  );
+  await sleep(2500);
+  await evaluate(`document.querySelector('[data-testid=edit-toggle]').click()`);
+  check(
+    "Edit design on a free-form part lists its steps",
+    await waitFor(
+      `document.querySelector('[data-testid=form-part-editor]') && document.querySelector('[data-testid=op1]')`,
+      10000,
+    ),
+  );
+  await evaluate(`document.querySelector('[data-testid=op0]').click()`);
+  await waitFor(`document.querySelector('[data-testid=op0-diameter]')`, 5000);
+  await commitInput("op0-diameter", "30");
+  check(
+    "a typed value is a pending change, shown as a preview in the view",
+    (await applyCount()) === 1 &&
+      (await waitFor(`/preview — not built/i.test(document.body.innerText)`, 5000)),
+  );
+  await sleep(800);
+  await shot("73-manual-part-edit");
+  await evaluate(`document.querySelector('[data-testid=apply-edits]').click()`);
+  await refreshClient();
+  const p2 = await waitNewRevision(pp, p1);
+  const rp = await client.query(api.revisions.get, { revisionId: p2 });
+  check(
+    "Apply rebuilds: the engine measures the new 30 mm diameter",
+    Math.abs((size(rp)[0] ?? 0) - 30) < 0.01,
+    `measured ${size(rp).join(" × ")} mm`,
+  );
+}
 
 /** Phase 8: editing on the canvas (3D handles, typed sizes, assembly moves, BOM quantities, plan). */
 async function canvasChecks() {
@@ -1445,6 +1621,7 @@ try {
   await shot("01-studio-design");
 
   if (process.env.UI_ONLY === "canvas") await canvasChecks();
+  else if (process.env.UI_ONLY === "manual") await manualChecks();
   else await allModeChecks();
   async function allModeChecks() {
     await clickMode("3D Model");

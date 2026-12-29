@@ -1,0 +1,335 @@
+{
+ "schemaVersion": "2.0",
+ "projectType": "architectural",
+ "name": "Reference: single-storey building with openings",
+ "units": "m",
+ "building": {
+  "name": "Two-room studio",
+  "levels": [
+   {
+    "id": "gf",
+    "name": "Ground floor",
+    "elevation": 0,
+    "height": 2.7
+   }
+  ],
+  "elements": [
+   {
+    "id": "gf_EW1",
+    "name": "Exterior wall 1",
+    "role": "wall",
+    "level": "gf",
+    "material": "Masonry",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       0,
+       0
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         8.4,
+         0
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         8.4,
+         4
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         0,
+         4
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     "thickness": 0.2,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_IW2",
+    "name": "Interior wall 2",
+    "role": "wall",
+    "level": "gf",
+    "material": "Plasterboard partition",
+    "geometry": {
+     "type": "wall",
+     "path": {
+      "start": [
+       6,
+       -0.05
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         6,
+         4.05
+        ]
+       }
+      ]
+     },
+     "thickness": 0.1,
+     "height": 2.7,
+     "base": 0
+    }
+   },
+   {
+    "id": "gf_SLAB1",
+    "name": "Floor slab Ground floor",
+    "role": "slab",
+    "level": "gf",
+    "material": "Concrete",
+    "geometry": {
+     "type": "extrusion",
+     "outline": {
+      "shape": "path",
+      "start": [
+       -0.1,
+       -0.1
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         8.5,
+         -0.1
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         8.5,
+         4.1
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         -0.1,
+         4.1
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         -0.1,
+         -0.1
+        ]
+       }
+      ]
+     },
+     "base": -0.2,
+     "height": 0.2
+    }
+   },
+   {
+    "id": "gf_ROOF1",
+    "name": "Roof",
+    "role": "roof",
+    "level": "gf",
+    "material": "Concrete",
+    "geometry": {
+     "type": "extrusion",
+     "outline": {
+      "shape": "path",
+      "start": [
+       -0.4,
+       -0.4
+      ],
+      "segments": [
+       {
+        "type": "line",
+        "to": [
+         8.8,
+         -0.4
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         8.8,
+         4.4
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         -0.4,
+         4.4
+        ]
+       },
+       {
+        "type": "line",
+        "to": [
+         -0.4,
+         -0.4
+        ]
+       }
+      ]
+     },
+     "base": 2.7,
+     "height": 0.25
+    }
+   }
+  ],
+  "spaces": [
+   {
+    "id": "studio",
+    "name": "Studio",
+    "type": "living",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      0.1,
+      0.1
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        5.95,
+        0.1
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        5.95,
+        3.9
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        0.1,
+        3.9
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        0.1,
+        0.1
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "id": "bath",
+    "name": "Shower room",
+    "type": "bathroom",
+    "level": "gf",
+    "outline": {
+     "shape": "path",
+     "start": [
+      6.05,
+      0.1
+     ],
+     "segments": [
+      {
+       "type": "line",
+       "to": [
+        8.3,
+        0.1
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        8.3,
+        3.9
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        6.05,
+        3.9
+       ]
+      },
+      {
+       "type": "line",
+       "to": [
+        6.05,
+        0.1
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "openings": [
+   {
+    "id": "D1",
+    "kind": "door",
+    "host": "gf_EW1",
+    "distance": 1.1,
+    "width": 1,
+    "height": 2.1
+   },
+   {
+    "id": "D2",
+    "kind": "door",
+    "host": "gf_IW2",
+    "distance": 1.95,
+    "width": 0.8,
+    "height": 2.1
+   },
+   {
+    "id": "W1",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 3.8,
+    "width": 2.4,
+    "height": 1.4,
+    "sill": 0.7
+   },
+   {
+    "id": "W2",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 18.55,
+    "width": 1.5,
+    "height": 1.2,
+    "sill": 0.9
+   },
+   {
+    "id": "W3",
+    "kind": "window",
+    "host": "gf_EW1",
+    "distance": 10.4,
+    "width": 0.8,
+    "height": 0.6,
+    "sill": 1.5
+   }
+  ],
+  "stairs": []
+ },
+ "requirements": [
+  "A studio and a shower room on one storey, with doors and windows"
+ ],
+ "assumptions": [
+  "converted from a room layout to a free-form building"
+ ],
+ "unresolvedQuestions": []
+}
