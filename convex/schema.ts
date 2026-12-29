@@ -413,6 +413,18 @@ export default defineSchema({
     .index("by_project", ["projectId"])
     .index("by_revision", ["revisionId"]),
 
+  /**
+   * STORAGE_BACKEND=convex: maps a project-scoped object key to its Convex file. Written
+   * only by the signed-URL HTTP routes in storageHttp.ts.
+   */
+  storedObjects: defineTable({
+    key: v.string(),
+    storageId: v.id("_storage"),
+    contentType: v.string(),
+    bytes: v.number(),
+    updatedAt: v.number(),
+  }).index("by_key", ["key"]),
+
   validationReports: defineTable({
     projectId: v.id("projects"),
     revisionId: v.id("designRevisions"),

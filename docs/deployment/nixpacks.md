@@ -36,12 +36,8 @@ OPENROUTER_API_KEY=<your key>
 NIXPACKS_CONFIG_FILE=infrastructure/nixpacks/cad-worker.toml   (or bim-worker.toml)
 CONVEX_URL=https://cheery-possum-752.convex.cloud
 WORKER_SECRET=<same as on the Convex deployment>
-STORAGE_BACKEND=s3
-S3_ENDPOINT=https://$FILES_HOST
-S3_REGION=us-east-1
-S3_BUCKET=formgrid
-S3_ACCESS_KEY_ID=<storage key>
-S3_SECRET_ACCESS_KEY=<storage secret>
+STORAGE_BACKEND=convex
+STORAGE_SIGNING_SECRET=<same as on the Convex deployment>
 ```
 
 The CAD worker's build downloads the SolidCraft engine (164 MB) once; the BIM worker's build
@@ -50,24 +46,19 @@ steps were run on Ubuntu 24.04 (2026-12-28) with the same commands.
 
 ## File storage
 
-Nixpacks cannot build SeaweedFS. Either:
-
-- **DokPloy Application → Source: Docker**, image `chrislusf/seaweedfs:4.59`, command
-  `server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data`, a volume on `/data`, a file mount
-  `/etc/seaweedfs/s3.json` (content: `infrastructure/compose/seaweedfs-s3.json.example` with your
-  keys), domain `FILES_HOST` on port 8333 (pulling an image needs no Dockerfile); or
-- any S3-compatible service (Cloudflare R2, Backblaze B2, AWS S3): use its endpoint and keys.
+Files are kept in **Convex file storage** (`STORAGE_BACKEND=convex`, `convex/storageHttp.ts`):
+nothing to host on the VPS. The deployment hands out short-lived signed links
+(`<site URL>/storage/<key>`); workers and browsers upload and download through them. Workers
+derive the site URL from `CONVEX_URL` (`.convex.cloud` → `.convex.site`). Files up to 40 MB
+per upload (an HTTP action buffers the body in 64 MiB of memory). For larger files, use
+`STORAGE_BACKEND=s3` with SeaweedFS or any S3-compatible service instead.
 
 ## Point Convex cloud at the VPS
 
 ```
 npx convex env set AGENT_URL https://$AGENT_HOST
-npx convex env set STORAGE_BACKEND s3
-npx convex env set S3_ENDPOINT https://$FILES_HOST
-npx convex env set S3_BUCKET formgrid
-npx convex env set S3_REGION us-east-1
-npx convex env set S3_ACCESS_KEY_ID <storage key>
-npx convex env set S3_SECRET_ACCESS_KEY <storage secret>
+npx convex env set STORAGE_BACKEND convex
+npx convex env set STORAGE_SIGNING_SECRET <long random string, same on both workers>
 npx convex env set APP_URL https://$APP_HOST
 npx convex env remove LOCAL_STORAGE_URL
 ```

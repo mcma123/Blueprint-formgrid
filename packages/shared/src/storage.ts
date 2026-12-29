@@ -4,10 +4,12 @@ import { AwsClient } from "aws4fetch";
  * Object storage behind SIGNED, SHORT-LIVED URLs only (ADR-001, §21).
  *
  * Runs on WebCrypto, so the same code signs in Convex functions, the workers and the
- * browser-facing API. Two backends:
- * - `s3`: any S3-compatible store (SeaweedFS in production), SigV4 query presigning.
- * - `local`: development only. HMAC-signed URLs served by `apps/api` from a local folder,
- *   for machines without an S3 server. Same contract, same expiry and scoping rules.
+ * browser-facing API. Three backends:
+ * - `s3`: any S3-compatible store (SeaweedFS, R2...), SigV4 query presigning.
+ * - `convex`: Convex file storage. HMAC-signed URLs served by the deployment's own HTTP
+ *   routes (`convex/storageHttp.ts`) at `<CONVEX_SITE_URL>/storage/<key>`.
+ * - `local`: development only. The same HMAC-signed URLs, served by `apps/api` from a
+ *   local folder. Same contract, same expiry and scoping rules.
  */
 
 export type StorageConfig =
@@ -174,6 +176,17 @@ export function storageConfigFromEnv(env: Record<string, string | undefined>): S
       baseUrl: need("LOCAL_STORAGE_URL"),
       secret: need("STORAGE_SIGNING_SECRET"),
     };
+  }
+  if (kind === "convex") {
+    // Same signed-URL protocol as `local`, served by Convex. Workers know only CONVEX_URL:
+    // a Convex cloud deployment serves HTTP routes on the matching .convex.site host.
+    const site =
+      env.CONVEX_SITE_URL ??
+      (env.CONVEX_URL && /\.convex\.cloud\/?$/.test(env.CONVEX_URL)
+        ? env.CONVEX_URL.replace(/\.convex\.cloud\/?$/, ".convex.site")
+        : undefined);
+    if (!site) throw new Error("storage: CONVEX_SITE_URL is not set");
+    return { kind: "local", baseUrl: site, secret: need("STORAGE_SIGNING_SECRET") };
   }
   if (kind !== "s3") throw new Error(`storage: unknown STORAGE_BACKEND "${kind}"`);
   return {

@@ -14,6 +14,7 @@ export function signer(): ObjectSigner {
       storageConfigFromEnv({
         STORAGE_BACKEND: env.STORAGE_BACKEND,
         LOCAL_STORAGE_URL: env.LOCAL_STORAGE_URL,
+        CONVEX_SITE_URL: env.CONVEX_SITE_URL,
         STORAGE_SIGNING_SECRET: env.STORAGE_SIGNING_SECRET,
         S3_ENDPOINT: env.S3_ENDPOINT,
         S3_REGION: env.S3_REGION,

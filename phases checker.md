@@ -963,3 +963,4 @@
 | 2026-12-25 | Phase 4 | Ticked 4.2.5 (sweep: bent rod) and 4.9.1 (DXF outline import, studio "Import as part", same-project source checks). Blocked: 4.5.3 Apify, 4.8.4–5 live Neo4j | Claude |
 | 2026-12-26 | Phase 5 | Ticked 5.2.4 (community gallery: offer, moderate, publish, remix). Partial: 5.4.1 PayFast billing (needs own sandbox merchant), 5.4.4 pricing page (needs prices) | Claude |
 | 2026-12-28 | Phase 8 | Added and completed Phase 8 (direct editing on the canvas): 8.1–8.5 and all 4 exit-gate items, verified live with the CAD and BIM engines (21 browser checks) | Claude |
+| 2026-12-29 | Phase 6 | Added `STORAGE_BACKEND=convex`: files in Convex file storage behind the same signed links (convex/storageHttp.ts, 3 tests, verified live on the cloud dev deployment). Agent deployed on DokPloy and connected to Convex cloud | Claude |

@@ -21,6 +21,7 @@ import {
 import { parseDesignSpecification, type DesignSpecification } from "@formgrid/design-schema";
 import {
   createSigner,
+  storageConfigFromEnv,
   jobOutputKey,
   NON_RETRYABLE_ERRORS,
   type ObjectSigner,
@@ -419,21 +420,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv): WorkerConfig {
     if (!v) throw new Error(`${k} is not set`);
     return v;
   };
-  const storage: StorageConfig =
-    (env.STORAGE_BACKEND ?? "s3") === "local"
-      ? {
-          kind: "local",
-          baseUrl: need("LOCAL_STORAGE_URL"),
-          secret: need("STORAGE_SIGNING_SECRET"),
-        }
-      : {
-          kind: "s3",
-          endpoint: need("S3_ENDPOINT"),
-          region: env.S3_REGION ?? "us-east-1",
-          bucket: need("S3_BUCKET"),
-          accessKeyId: need("S3_ACCESS_KEY_ID"),
-          secretAccessKey: need("S3_SECRET_ACCESS_KEY"),
-        };
+  const storage: StorageConfig = storageConfigFromEnv(env);
   return {
     convexUrl: need("CONVEX_URL"),
     workerSecret: need("WORKER_SECRET"),
