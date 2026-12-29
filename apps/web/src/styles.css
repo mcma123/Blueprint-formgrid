@@ -69,6 +69,25 @@
   --ws-edge: #eaf4ff;
 }
 
+/*
+ * Native controls (open <select> lists, scrollbars, spinners) are drawn by the browser: tell it the
+ * workspace is dark, and colour option rows explicitly for browsers that ignore color-scheme on the list.
+ */
+.ws {
+  color-scheme: dark;
+}
+.ws[data-theme="light"] {
+  color-scheme: light;
+}
+.ws select option,
+.ws select optgroup {
+  background-color: var(--ws-panel);
+  color: var(--ws-text);
+}
+.ws select option:disabled {
+  color: var(--ws-muted);
+}
+
 html {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
