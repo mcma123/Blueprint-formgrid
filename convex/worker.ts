@@ -18,7 +18,7 @@ import {
   validationStatus,
 } from "./schema";
 import { postSystemMessage } from "./lib/chat";
-import { maybeScheduleRepair } from "./lib/repair";
+import { maybeScheduleRepair, maybeScheduleReview } from "./lib/repair";
 import { supersedeStaleProposals } from "./proposals";
 
 /**
@@ -266,6 +266,7 @@ export const completeJob = mutation({
       { jobId: job._id },
     );
     if (failed) await maybeScheduleRepair(ctx, job, "VALIDATION_FAILED");
+    else await maybeScheduleReview(ctx, job);
     return { revisionId };
   },
 });
@@ -316,7 +317,14 @@ export const completeBimJob = mutation({
     });
     const b = a.building;
     const verb = operation === "rebuild" ? "rebuilt" : "built";
-    const facts = `${b.spaces.length} rooms, net floor area ${b.netFloorAreaM2.toFixed(2)} m², ${b.counts.IfcWall ?? 0} walls, ${b.counts.IfcDoor ?? 0} doors, ${b.counts.IfcWindow ?? 0} windows`;
+    const extent = a.measured.bboxMax.map((mx, i) =>
+      ((mx - (a.measured.bboxMin[i] ?? 0)) / 1000).toFixed(2),
+    );
+    const parts = b.elements
+      .filter((el) => el.ifcClass !== "IfcDoor" && el.ifcClass !== "IfcWindow")
+      .slice(0, 12)
+      .map((el) => `${el.name} ${el.volumeM3.toFixed(2)} m³`);
+    const facts = `overall ${extent.join(" × ")} m (W × D × H), ${b.spaces.length} rooms, net floor area ${b.netFloorAreaM2.toFixed(2)} m², ${b.counts.IfcWall ?? 0} walls, ${b.counts.IfcDoor ?? 0} doors, ${b.counts.IfcWindow ?? 0} windows; elements: ${parts.join("; ") || "none"}`;
     const errors = a.validation.findings.filter((f) => f.severity === "error");
     const warnings = a.validation.findings.filter((f) => f.severity === "warning");
     await postSystemMessage(
@@ -339,6 +347,7 @@ export const completeBimJob = mutation({
       { jobId: job._id },
     );
     if (failed) await maybeScheduleRepair(ctx, job, "VALIDATION_FAILED");
+    else await maybeScheduleReview(ctx, job);
     return { revisionId };
   },
 });

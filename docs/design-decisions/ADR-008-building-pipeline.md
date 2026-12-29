@@ -1,5 +1,7 @@
 # ADR-008: Building pipeline (Phase 3)
 
+> Update 2026-12-29: rectangular rooms remain the 1.0 schema and the quick-layout shortcut; free-form buildings (curves, domes, any element) are schemaVersion 2.0, see ADR-017.
+
 - Status: Accepted (2026-12-25)
 - Builds on: ADR-003 (IfcOpenShell), ADR-004 (jobs), ADR-005 (rendering), ADR-006 (units)
 - Evidence: `apps/bim-worker/tests/test_build.py`, `packages/bim-adapter/test/bim.integration.test.ts`,

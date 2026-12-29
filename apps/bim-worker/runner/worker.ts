@@ -16,9 +16,13 @@ import {
 import {
   buildingExpectation,
   expectedBuildingAreas,
+  formBuildingExpectation,
+  isFormBuilding,
   parseBuildingSpecification,
+  parseFormBuilding,
   toMetres,
   type BuildingSpecification,
+  type FormBuildingSpecification,
 } from "@formgrid/design-schema";
 import { validateBuilding, type ExportCheck } from "@formgrid/geometry-validation";
 import {
@@ -79,6 +83,43 @@ async function headTail(path: string, bytes: number): Promise<[Uint8Array, Uint8
 }
 
 /** Revision parameters (shown and compared in History): the spec's key lengths in mm. */
+/** Free-form (2.0): the sizes the author chose, per level and element (metres → mm). */
+function formParametersOf(spec: FormBuildingSpecification) {
+  const mm = (v: number) => +(v * 1000).toFixed(6);
+  const out: { name: string; key: string; valueMm: number; group: string }[] = [];
+  for (const l of spec.building.levels)
+    out.push({
+      name: `${l.name} height`,
+      key: `level.${l.id}.height`,
+      valueMm: mm(l.height),
+      group: "levels",
+    });
+  for (const el of spec.building.elements) {
+    const g = el.geometry;
+    const n = el.name ?? el.id;
+    const add = (what: string, k: string, v: number | undefined) => {
+      if (v !== undefined)
+        out.push({
+          name: `${n} ${what}`,
+          key: `element.${el.id}.${k}`,
+          valueMm: mm(v),
+          group: el.role,
+        });
+    };
+    if (g.type === "wall") {
+      add("thickness", "thickness", g.thickness);
+      add("height", "height", g.height);
+    } else if (g.type === "extrusion") add("height", "height", g.height);
+    else if (g.type === "dome") {
+      add("radius", "radius", g.radius);
+      add("rise", "rise", g.rise ?? g.radius);
+      add("thickness", "thickness", g.thickness);
+    }
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
 function parametersOf(spec: BuildingSpecification) {
   const mm = (v: number) => +(toMetres(v, spec.units) * 1000).toFixed(6);
   const out = [
@@ -261,7 +302,11 @@ export class BimWorker {
           contentType: mime,
           maxBytes: body.byteLength,
         });
-        const up = await fetch(put, { method: "PUT", headers: { "content-type": mime }, body: Buffer.from(body) });
+        const up = await fetch(put, {
+          method: "PUT",
+          headers: { "content-type": mime },
+          body: Buffer.from(body),
+        });
         if (!up.ok) throw new Error(`upload of ${name} failed: HTTP ${up.status}`);
         return key;
       };
@@ -362,7 +407,8 @@ export class BimWorker {
     try {
       if (claim.type !== "bim_generate")
         throw new BimError("SPEC_INVALID", `not a BIM job: ${claim.type}`);
-      const parsed = parseBuildingSpecification(claim.spec);
+      const free = isFormBuilding(claim.spec);
+      const parsed = free ? parseFormBuilding(claim.spec) : parseBuildingSpecification(claim.spec);
       if (!parsed.ok)
         throw new BimError(
           "SPEC_INVALID",
@@ -387,9 +433,14 @@ export class BimWorker {
         exports.push({ kind: f.kind, head, tail, bytes: f.bytes });
       }
       const validation = validateBuilding({
-        expected: buildingExpectation(spec),
+        expected:
+          spec.schemaVersion === "2.0"
+            ? formBuildingExpectation(spec)
+            : buildingExpectation(spec as BuildingSpecification),
         measured: report,
         exports,
+        // Curved space outlines are tessellated within 2 mm by IfcOpenShell.
+        ...(spec.schemaVersion === "2.0" ? { tolerances: { areaRelative: 0.005 } } : {}),
       });
       log(`bim_generate: ${validation.status}, ${report.spaces.length} spaces`);
 
@@ -403,7 +454,10 @@ export class BimWorker {
         workerId: this.cfg.workerId,
         jobId,
         engineVersion: this.engineVersion,
-        parameters: parametersOf(spec),
+        parameters:
+          spec.schemaVersion === "2.0"
+            ? formParametersOf(spec)
+            : parametersOf(spec as BuildingSpecification),
         operations: report.operations.map((o) => ({
           command: o.op,
           params: { args: o.args, result: o.result },
@@ -452,8 +506,13 @@ export class BimWorker {
 }
 
 /** The revision's building summary: measured values next to the spec's expected net areas. */
-export function summary(spec: BuildingSpecification, r: BimReport) {
-  const expected = new Map(expectedBuildingAreas(spec).rooms.map((x) => [x.id, x.netM2]));
+export function summary(spec: BuildingSpecification | FormBuildingSpecification, r: BimReport) {
+  const expected = new Map(
+    (spec.schemaVersion === "2.0"
+      ? formBuildingExpectation(spec).rooms
+      : expectedBuildingAreas(spec as BuildingSpecification).rooms
+    ).map((x) => [x.id, x.netM2]),
+  );
   return {
     ifcSchema: r.ifcSchema,
     storeys: r.storeys.map((s) => ({ name: s.name, elevationM: s.elevationM ?? 0 })),

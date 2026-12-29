@@ -143,10 +143,15 @@ class Svg:
 
 def floor_plan(ms: list[Mesh], storey: str, elevation: float, height: float, spaces: list[dict], info: SheetInfo, path: str) -> dict:
     z = elevation + min(1.0, height / 2)
-    cuts = {m.name: (m, slice_mesh(m, 2, z)) for m in ms if m.storey == storey and m.ifc_class in ("IfcWall", "IfcColumn", "IfcDoor", "IfcWindow", "IfcStair")}
-    walls = unary_union([p for m, ps in cuts.values() if m.ifc_class in ("IfcWall", "IfcColumn") for p in ps])
+    # Everything physical on the storey except floors is cut (free-form walls, drums, domes...).
+    cuts = {m.name: (m, slice_mesh(m, 2, z)) for m in ms if m.storey == storey and m.ifc_class in PHYSICAL and m.ifc_class != "IfcSlab"}
+    walls = unary_union([p for m, ps in cuts.values() if m.ifc_class not in ("IfcDoor", "IfcWindow", "IfcStair") for p in ps])
     if walls.is_empty:
-        raise ValueError(f"nothing to cut on storey {storey!r} at z={z:.3f} m")
+        # Nothing stands at the cut height (only a slab, or a roof above): show the footprint.
+        own = [m for m in ms if m.storey == storey and m.ifc_class in PHYSICAL]
+        if not own:
+            raise ValueError(f"nothing to draw on storey {storey!r}")
+        walls = unary_union([p for m in own for p in project(m, (0, 1))])
     minx, miny, maxx, maxy = walls.bounds
     scale = _scale_for(maxx - minx, maxy - miny, 330, 200)
     k = 1000 / scale
@@ -159,7 +164,7 @@ def floor_plan(ms: list[Mesh], storey: str, elevation: float, height: float, spa
     for s in st_spaces:
         svg.poly(Polygon(s["outline"]), to, ICE, "none", 0)
     for m, ps in cuts.values():
-        fill = {"IfcWall": INK, "IfcColumn": INK, "IfcWindow": GLASS, "IfcDoor": "#FFFFFF", "IfcStair": "#EEE6DA"}[m.ifc_class]
+        fill = {"IfcWindow": GLASS, "IfcDoor": "#FFFFFF", "IfcStair": "#EEE6DA"}.get(m.ifc_class, INK)
         for p in ps:
             svg.poly(p, to, fill, INK, 0.3 if m.ifc_class == "IfcWall" else 0.2)
         if m.ifc_class in ("IfcDoor", "IfcWindow") and ps:
@@ -228,7 +233,7 @@ def elevations(ms: list[Mesh], info: SheetInfo, path: str) -> dict:
         to = lambda c, hmin=hmin, cx=cx, base=base: (cx + 5 + (c[0] - hmin) * k, base - (c[1] - lo[2]) * k)  # noqa: E731
         for m in order:
             for p in project(m, (hax, 2), flip):
-                svg.poly(p, to, FILL[m.ifc_class], INK, 0.2)
+                svg.poly(p, to, FILL.get(m.ifc_class, "#FFFFFF"), INK, 0.2)
         g0, g1 = to((hmin - 0.3, lo[2])), to((hmin + (hi[hax] - lo[hax]) + 0.3, lo[2]))
         svg.line(g0, g1, INK, 0.6)
         top = to((hmin + (hi[hax] - lo[hax]), hi[2]))

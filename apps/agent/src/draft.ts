@@ -61,6 +61,12 @@ const partSchema = z.object({
   cornerRadius: num.describe(
     "mm, box or plate only: round the four vertical edges; null for sharp corners",
   ),
+  formJson: z
+    .string()
+    .nullable()
+    .describe(
+      'type "form" only: the free-form part as JSON text {"operations":[...]} in mm, as the instructions describe; null for every other type',
+    ),
   material: z
     .string()
     .nullable()
@@ -73,7 +79,7 @@ export const designDraftSchema = z.object({
   kind: z
     .enum(["specification", "clarification", "unsupported"])
     .describe(
-      "specification: enough information to build; clarification: a critical dimension or choice is missing or contradictory; unsupported: the request is outside the supported part types",
+      "specification: enough information to build; clarification: a critical dimension or choice is missing or contradictory; unsupported: nothing a solid part can express (use type form for any shape the fixed types do not cover)",
     ),
   summary: z
     .string()
@@ -141,6 +147,7 @@ export const designDraftSchema = z.object({
 export type DesignDraft = z.infer<typeof designDraftSchema>;
 
 const PART_KEYS = {
+  form: [],
   box: ["length", "width", "height", "cornerRadius", "chamferSize"],
   tube: ["outerDiameter", "innerDiameter", "height"],
   shaft: ["diameter1", "length1", "diameter2", "length2", "diameter3", "length3"],
@@ -215,12 +222,30 @@ export function draftToSpecification(draft: DesignDraft, projectType: string): D
     }
     return parameters;
   };
+  // Free-form parts carry their operations as JSON text: parse it here, report what is wrong.
+  const formOf = (
+    x: z.infer<typeof partSchema>,
+  ): { operations: unknown[] } | string | undefined => {
+    if (x.type !== "form") return undefined;
+    if (!x.formJson?.trim()) return `part "${x.name}": type form needs formJson`;
+    try {
+      const v = JSON.parse(x.formJson) as unknown;
+      const ops = Array.isArray(v) ? v : (v as { operations?: unknown })?.operations;
+      return Array.isArray(ops)
+        ? { operations: ops }
+        : `part "${x.name}": formJson must hold {"operations": [...]}`;
+    } catch (e) {
+      return `part "${x.name}": formJson is not valid JSON: ${(e as Error).message.slice(0, 200)}`;
+    }
+  };
   const parts = isAssembly
     ? draft.assembly!
     : [{ ...draft.part!, x: 0, y: 0, z: 0, rotationAxis: null, rotationDeg: 0, quantity: 1 }];
   const materialNames = [
     ...new Set(parts.map((x) => x.material?.trim()).filter((m): m is string => Boolean(m))),
   ];
+  const formIssues = parts.map(formOf).filter((f): f is string => typeof f === "string");
+  if (formIssues.length) return { ok: false, issues: formIssues };
   const p = draft.part ?? parts[0]!;
   const parsed = parseDesignSpecification({
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -241,6 +266,7 @@ export function draftToSpecification(draft: DesignDraft, projectType: string): D
       type: typeOf(x),
       name: x.name.slice(0, 120) || `Part ${i + 1}`,
       parameters: paramsOf(x),
+      ...(x.type === "form" ? { form: formOf(x) as { operations: unknown[] } } : {}),
       quantity: x.quantity,
       ...(x.material?.trim()
         ? { materialId: `m${materialNames.indexOf(x.material.trim()) + 1}` }

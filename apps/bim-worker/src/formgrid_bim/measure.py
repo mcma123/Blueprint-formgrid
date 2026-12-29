@@ -21,7 +21,22 @@ import numpy as np
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-PHYSICAL = ("IfcWall", "IfcSlab", "IfcRoof", "IfcDoor", "IfcWindow", "IfcColumn", "IfcBeam", "IfcStair")
+PHYSICAL = (
+    "IfcWall",
+    "IfcSlab",
+    "IfcRoof",
+    "IfcDoor",
+    "IfcWindow",
+    "IfcColumn",
+    "IfcBeam",
+    "IfcStair",
+    # Free-form buildings (schemaVersion 2.0)
+    "IfcMember",
+    "IfcPlate",
+    "IfcCovering",
+    "IfcRailing",
+    "IfcBuildingElementProxy",
+)
 TOL = 1e-4  # metres
 
 
@@ -150,6 +165,11 @@ def measure(path: str) -> tuple[dict[str, Any], list[Mesh]]:
     for rel in f.by_type("IfcRelVoidsElement"):
         wall, op = rel.RelatingBuildingElement, rel.RelatedOpeningElement
         wall_mesh = by_id.get(wall.id())
+        kind = (ifcopenshell.util.element.get_pset(op, "FORMGRID_Source") or {}).get("Kind")
+        if kind == "cut":
+            # A free-form cut shapes its host (concave form, oculus); it hosts nothing.
+            openings.append({"opening": op.Name, "host": wall.Name, "cut": True, "fillings": [], "hostedAlongWall": True, "hostedVertically": True})
+            continue
         op_shape = ifcopenshell.geom.create_shape(s, op)
         op_verts = np.array(op_shape.geometry.verts, dtype=float).reshape(-1, 3)
         fills = [r.RelatedBuildingElement for r in op.HasFillings or []]
@@ -174,7 +194,8 @@ def measure(path: str) -> tuple[dict[str, Any], list[Mesh]]:
                 }
             )
         elif wall_mesh is not None:
-            axis = _axis(wall)
+            # Free-form walls may curve: measure along the opening's own run (tangent there).
+            axis = _axis(op) if kind == "form-opening" else _axis(wall)
             z = np.array([0.0, 0.0, 1.0])
             w_run, o_run = _interval(wall_mesh.verts, axis), _interval(op_verts, axis)
             w_z, o_z = _interval(wall_mesh.verts, z), _interval(op_verts, z)

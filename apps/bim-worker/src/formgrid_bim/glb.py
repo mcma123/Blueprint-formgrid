@@ -23,7 +23,14 @@ COLOURS = {
     "IfcColumn": [0.39, 0.45, 0.55, 1.0],
     "IfcBeam": [0.39, 0.45, 0.55, 1.0],
     "IfcStair": [0.72, 0.66, 0.58, 1.0],
+    # Free-form buildings (schemaVersion 2.0)
+    "IfcMember": [0.39, 0.45, 0.55, 1.0],
+    "IfcPlate": [0.45, 0.70, 0.97, 0.45],
+    "IfcCovering": [0.80, 0.76, 0.70, 1.0],
+    "IfcRailing": [0.39, 0.45, 0.55, 1.0],
+    "IfcBuildingElementProxy": [0.70, 0.72, 0.75, 1.0],
 }
+DEFAULT_COLOUR = [0.70, 0.72, 0.75, 1.0]
 
 
 def _pad(b: bytes, fill: bytes = b"\x00") -> bytes:
@@ -35,9 +42,9 @@ def write_glb(meshes: list[Mesh], path: str) -> None:
     materials = [
         {
             "name": c,
-            "pbrMetallicRoughness": {"baseColorFactor": COLOURS[c], "metallicFactor": 0.0, "roughnessFactor": 0.8},
+            "pbrMetallicRoughness": {"baseColorFactor": COLOURS.get(c, DEFAULT_COLOUR), "metallicFactor": 0.0, "roughnessFactor": 0.8},
             "doubleSided": True,
-            **({"alphaMode": "BLEND"} if COLOURS[c][3] < 1 else {}),
+            **({"alphaMode": "BLEND"} if COLOURS.get(c, DEFAULT_COLOUR)[3] < 1 else {}),
         }
         for c in classes
     ]

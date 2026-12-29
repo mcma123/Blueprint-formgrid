@@ -1,3 +1,4 @@
+import { isFormBuilding } from "@formgrid/design-schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -51,6 +52,7 @@ import { ReviewsPanel } from "./ReviewsPanel";
 import { ValidationView } from "./ValidationView";
 import { ArchitectureView } from "./ArchitectureView";
 import { BuildingForm } from "./BuildingForm";
+import { FormElementsPanel } from "./FormElementsPanel";
 import { BuildingProperties } from "./BuildingProperties";
 import { BomView } from "./BomView";
 import { AssemblyView } from "./AssemblyView";
@@ -864,13 +866,20 @@ export function Studio() {
                   Your role ({project.role}) can view the design but not change its parameters.
                 </p>
               )}
-              {leftTab === "parameters" && canEdit && architectural && (
-                <BuildingForm
-                  projectId={projectId}
-                  spec={spec?.spec}
-                  currentRevisionNumber={revisions?.find((r) => r._id === currentId)?.number}
-                />
-              )}
+              {leftTab === "parameters" &&
+                canEdit &&
+                architectural &&
+                isFormBuilding(spec?.spec) && <FormElementsPanel spec={spec?.spec} />}
+              {leftTab === "parameters" &&
+                canEdit &&
+                architectural &&
+                !isFormBuilding(spec?.spec) && (
+                  <BuildingForm
+                    projectId={projectId}
+                    spec={spec?.spec}
+                    currentRevisionNumber={revisions?.find((r) => r._id === currentId)?.number}
+                  />
+                )}
               {leftTab === "parameters" && canEdit && !architectural && (
                 <ParametersPanel
                   projectId={projectId}

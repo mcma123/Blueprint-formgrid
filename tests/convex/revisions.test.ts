@@ -448,34 +448,47 @@ describe("bounded repair loop (§12 step 14)", () => {
     expect(repair).toHaveLength(1);
     expect(repair[0]!.status).toBe("pending");
 
-    // The repair turn's own job fails too: no second repair, an explicit stop instead.
-    await t.mutation(internal.agent.applyTurn, {
-      projectId,
-      replyId: repair[0]!._id,
-      result: {
-        kind: "specification",
-        summary: "Retry.",
-        spec: {
-          schemaVersion: "1.0",
-          projectType: "mechanical",
-          name: "Bracket",
-          units: "mm",
-          components: [{ id: "part", type: "plate", parameters: { ...plate, thickness: 6 } }],
+    // Each repair turn's job fails too: attempts are counted along the chain, and after
+    // MAX_REPAIR_ATTEMPTS (3) an explicit stop is posted instead of another repair.
+    let pending = repair[0]!;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await t.mutation(internal.agent.applyTurn, {
+        projectId,
+        replyId: pending._id,
+        result: {
+          kind: "specification",
+          summary: "Retry.",
+          spec: {
+            schemaVersion: "1.0",
+            projectType: "mechanical",
+            name: "Bracket",
+            units: "mm",
+            components: [
+              { id: "part", type: "plate", parameters: { ...plate, thickness: 6 + attempt } },
+            ],
+          },
         },
-      },
-    });
-    const claim2 = await t.mutation(api.worker.claimJob, { secret: WORKER_SECRET, workerId: "w1" });
-    await t.mutation(api.worker.failJob, {
-      secret: WORKER_SECRET,
-      workerId: "w1",
-      jobId: claim2!.jobId,
-      code: "ENGINE_ERROR",
-      message: "failed again",
-      retryable: false,
-    });
-    msgs = await user.query(api.messages.list, { projectId });
-    expect(msgs.filter((m) => (m.repairAttempt ?? 0) > 0)).toHaveLength(1);
-    expect(msgs.at(-1)!.content).toMatch(/Automatic repair stopped after 1 attempt/);
+      });
+      const claim = await t.mutation(api.worker.claimJob, {
+        secret: WORKER_SECRET,
+        workerId: "w1",
+      });
+      await t.mutation(api.worker.failJob, {
+        secret: WORKER_SECRET,
+        workerId: "w1",
+        jobId: claim!.jobId,
+        code: "ENGINE_ERROR",
+        message: "failed again",
+        retryable: false,
+      });
+      msgs = await user.query(api.messages.list, { projectId });
+      if (attempt < 3) {
+        pending = msgs.find((m) => m.repairAttempt === attempt + 1)!;
+        expect(pending.status).toBe("pending");
+      }
+    }
+    expect(msgs.filter((m) => (m.repairAttempt ?? 0) > 0)).toHaveLength(3);
+    expect(msgs.at(-1)!.content).toMatch(/Automatic repair stopped after 3 attempts/);
   });
 
   it("does not send infrastructure failures to the agent", async () => {

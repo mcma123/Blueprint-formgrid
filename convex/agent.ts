@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import {
   agentTurnResponseSchema,
+  parseAnyBuilding,
   parseBuildingSpecification,
   type AgentTurnRequest,
 } from "@formgrid/design-schema";
@@ -82,6 +83,7 @@ export const context = internalQuery({
       projectName: project.name,
       category: project.category,
       history,
+      ...(reply.buildReview ? { review: true } : {}),
       ...(currentSpec !== undefined ? { currentSpec } : {}),
       ...(examples?.length ? { examples } : {}),
     };
@@ -185,7 +187,7 @@ export const applyTurn = internalMutation({
           // Buildings (Phase 3): the same backend gate as the building form, then an IFC job.
           // The IFC is regenerated per revision, so a change is queued as a rebuild (the
           // previous revision stays restorable); proposal cards cover part edits only for now.
-          const b = parseBuildingSpecification(r.spec);
+          const b = parseAnyBuilding(r.spec);
           if (!b.ok) {
             await ctx.db.patch(replyId, {
               status: "error",
@@ -220,7 +222,9 @@ export const applyTurn = internalMutation({
               status: data?.code === "NO_CHANGE" ? "complete" : "error",
               content:
                 data?.code === "NO_CHANGE"
-                  ? `${r.summary}\n\nThat matches the current revision exactly, so there is nothing to change.`
+                  ? reply.buildReview
+                    ? r.summary
+                    : `${r.summary}\n\nThat matches the current revision exactly, so there is nothing to change.`
                   : r.summary,
               ...(data?.code === "NO_CHANGE"
                 ? {}

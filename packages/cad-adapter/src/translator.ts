@@ -5,6 +5,7 @@ import {
   type ResolvedComponent,
 } from "@formgrid/design-schema";
 import { CadError } from "./errors.js";
+import { translateForm } from "./formTranslator.js";
 import type { EngineCommand } from "./schemas.js";
 
 /**
@@ -30,6 +31,11 @@ export interface TranslatedDesign {
     bodyCount: 1;
     /** Vertical holes the part must have: centre (x, y) and diameter, mm. */
     holes: { x: number; y: number; diameter: number }[];
+    /**
+     * Free-form parts (Phase 9): the bbox is the envelope of what was ADDED (the part must lie
+     * within it) and there is no analytic volume (it must be positive).
+     */
+    freeForm?: true;
   };
 }
 
@@ -120,6 +126,8 @@ export function translateComponent(component: ResolvedComponent): TranslatedDesi
   };
 
   switch (recipe.type) {
+    case "form":
+      return translateForm(component, recipe);
     case "box": {
       const L = P("length", recipe.length);
       const W = P("width", recipe.width);

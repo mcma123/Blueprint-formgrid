@@ -872,6 +872,56 @@
 
 ---
 
+## Phase 9 — Free-form design (the agent authors the geometry)
+
+**Goal:** The user describes any building or part they imagine; the agent writes its geometry in a free-form, validated language, the real engine builds and measures it, and the agent keeps the conversation going until it matches. Requested 2026-12-29 after the agent refused "a cylindrical concave building with a dome". The owner chose: buildings and parts; keep room-programme layouts only as a shortcut.
+
+> Ground rules: the model still never writes engine commands or IFC. It writes a declarative spec that code checks deterministically, then translates into allowlisted SolidCraft commands or official IfcOpenShell API calls. Validation compares measured geometry with what was authored, never the model's own judgement.
+
+### 9.1 Free-form buildings (schemaVersion 2.0)
+- [x] 9.1.1 Schema: levels; elements with a role (wall, slab, roof, column, beam, member, plate, covering, railing, proxy) and geometry: wall along a path of lines and three-point arcs, extrusion of an outline (with holes), box, revolution of a (radius, height) profile, dome, loft; cuts on any element; spaces; openings placed along a wall's centreline; stairs
+  > `packages/design-schema/src/building-form.ts`; `parseAnyBuilding` accepts 1.0 and 2.0.
+- [x] 9.1.2 Deterministic checks: unique ids, known levels and hosts, closed and non-crossing outlines, non-collinear arcs, arcs not tighter than the wall, radius ≥ 0 in revolved profiles, openings that fit their wall's length and height, dome thickness
+  > Unit tests in `packages/design-schema/src/form.test.ts`; exact areas from arc segments.
+- [x] 9.1.3 BIM worker builds each element with the official API: walls from the centreline footprint (mitred, arcs within 2 mm), revolutions, domes and lofts as closed outward meshes (within 5 mm), cuts as voiding openings, openings tangent on curved walls
+  > `apps/bim-worker/src/formgrid_bim/form_build.py`, `form_geom.py`.
+- [x] 9.1.4 Measurement, GLB colours, plans (every physical element is cut; footprint fallback), elevations and section work for any element class
+- [x] 9.1.5 Validation for free-form: every authored element built with a body, spaces at their exact areas (0.5 %), openings in their hosts, built extent within the authored envelope
+  > `packages/geometry-validation/src/building.ts` (`freeForm`).
+  > Tests (`apps/bim-worker/tests/test_form_build.py`, 7): curved wall volume within 1 % of π(R²−r²)h·θ/2π, dome shell within 2 % of ⅔π(R³−r³), oculus cut, window void in a curved wall, the cylindrical concave building with a dome (IFC schema clean).
+
+### 9.2 Free-form parts
+- [x] 9.2.1 Part type `form`: ordered operations building ONE body (box, cylinder, sphere, cone, torus, extrude on any plane with taper and holes, revolve about any vertical axis, loft, sweep of a round bar; add, cut or intersect), then shell, fillet and chamfer
+  > `packages/design-schema/src/form-part.ts`; lengths scaled from the spec's units, angles kept.
+- [x] 9.2.2 Translator to allowlisted SolidCraft commands with explicit world sketch planes, each validated against the engine's schema
+  > `packages/cad-adapter/src/formTranslator.ts`; plane, combine and revolve conventions verified on SolidCraft 0.69.1.
+- [x] 9.2.3 Validation: one closed body, extent within the envelope of what was added, positive volume (no analytic value is claimed)
+  > Live engine tests (`packages/cad-adapter/test/form.integration.test.ts`, 5): quarter disc by intersection exactly π·30²/4·10 mm³; a part in cm scaled to mm exactly.
+
+### 9.3 Agents
+- [x] 9.3.1 Architect agent designs free-form by default (`kind: "form"`, JSON validated by code); room programme kept as a shortcut; "unsupported" only for non-buildings
+- [x] 9.3.2 Mechanical agent gains `form` for any shape the fixed types do not cover
+- [x] 9.3.3 Repairs see the validation issues and their previous draft; up to 3 model calls per turn
+  > Live (DeepSeek v4.1 flash): the user's dome brief → a valid building in 1 call (69 s), built by IfcOpenShell with no schema errors and `geometry_validated`; a mushroom door knob → a `form` part in 29 s, built and validated on SolidCraft.
+
+### 9.4 Render-and-converse loop
+- [x] 9.4.1 Build reports carry the measured overall size and each element's volume
+- [x] 9.4.2 Automatic repair after a failed build: up to 3 attempts along the chain, then the agent stops and says so
+- [x] 9.4.3 After a successful agent build, one review turn reads the engine report and tells the user what was built (asking whether it matches) or corrects it; a review's own builds are not reviewed again
+  > `convex/lib/repair.ts`; tests in `tests/convex/freeform.test.ts` and `revisions.test.ts`.
+
+### 9.5 Studio
+- [x] 9.5.1 Free-form buildings: read-only element list in the parameters tab; the plan editor explains that they are edited through the chat
+- [x] 9.5.2 Viewer, drawings and quantities come from the built geometry unchanged
+
+### Phase 9 Exit Gate
+- [x] The user's "cylindrical concave building with a dome" is authored by the agent, built by IfcOpenShell and validated (live, local)
+- [x] A free-form part is authored by the agent, built by SolidCraft and validated (live, local)
+- [ ] The same in the deployed app (Convex cloud + DokPloy workers), viewer and drawings checked
+  > After the commit is pushed and DokPloy redeploys the agent and workers.
+
+---
+
 ## Cross-cutting checklists (keep checking every phase)
 
 ### X.1 Security (§21)
@@ -964,3 +1014,4 @@
 | 2026-12-26 | Phase 5 | Ticked 5.2.4 (community gallery: offer, moderate, publish, remix). Partial: 5.4.1 PayFast billing (needs own sandbox merchant), 5.4.4 pricing page (needs prices) | Claude |
 | 2026-12-28 | Phase 8 | Added and completed Phase 8 (direct editing on the canvas): 8.1–8.5 and all 4 exit-gate items, verified live with the CAD and BIM engines (21 browser checks) | Claude |
 | 2026-12-29 | Phase 6 | Added `STORAGE_BACKEND=convex`: files in Convex file storage behind the same signed links (convex/storageHttp.ts, 3 tests, verified live on the cloud dev deployment). Agent deployed on DokPloy and connected to Convex cloud | Claude |
+| 2026-12-29 | Phase 9 | Added Phase 9 (free-form design): free-form buildings (2.0) and parts (`form`), agents author the geometry, review/repair loop; 9.1–9.5 done and verified locally with both engines and DeepSeek; deployed exit-gate item open | Claude |

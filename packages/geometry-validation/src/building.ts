@@ -23,6 +23,11 @@ export interface BuildingExpectation {
   bbox: { min: [number, number, number]; max: [number, number, number] };
   /** Flights between storeys: they must run exactly from floor level to the floor above. */
   stairs?: { id: string; zMinM: number; zMaxM: number }[] | undefined;
+  /**
+   * Free-form buildings (schemaVersion 2.0): every authored element must be built with a
+   * solid body, and the built extent must lie WITHIN `bbox` (cuts may remove material).
+   */
+  freeForm?: { elements: { id: string; name: string }[] } | undefined;
 }
 
 /** The parts of the worker's report these checks read (structural; no package dependency). */
@@ -46,6 +51,7 @@ export interface MeasuredBuilding {
   materials: Record<string, string | null>;
   bboxMinM: number[];
   bboxMaxM: number[];
+  elements?: { specId?: string | null | undefined; name: string; volumeM3: number }[] | undefined;
   stairs?:
     | { specId: string | null; zMinM: number; zMaxM: number; risers?: number | null | undefined }[]
     | undefined;
@@ -126,26 +132,44 @@ export function validateBuilding(input: BuildingValidationInput): DesignValidati
   );
 
   const missing: string[] = [];
-  for (const [cls, min] of [
-    ["IfcProject", 1],
-    ["IfcSite", 1],
-    ["IfcBuilding", 1],
-    ["IfcWall", 3],
-    ["IfcSlab", 1],
-    ["IfcRoof", 1],
-  ] as const)
+  const free = e.freeForm;
+  for (const [cls, min] of (free
+    ? [
+        ["IfcProject", 1],
+        ["IfcSite", 1],
+        ["IfcBuilding", 1],
+      ]
+    : [
+        ["IfcProject", 1],
+        ["IfcSite", 1],
+        ["IfcBuilding", 1],
+        ["IfcWall", 3],
+        ["IfcSlab", 1],
+        ["IfcRoof", 1],
+      ]) as [string, number][])
     if ((m.counts[cls] ?? 0) < min) missing.push(`${cls} (${m.counts[cls] ?? 0} < ${min})`);
   if (m.storeys.length !== e.storeys.length)
     missing.push(`storeys: ${m.storeys.length} of ${e.storeys.length}`);
   const spaceBy = new Map(m.spaces.map((s) => [s.specId, s]));
   for (const r of e.rooms) if (!spaceBy.has(r.id)) missing.push(`IfcSpace for room ${r.id}`);
+  if (free) {
+    const built = new Map((m.elements ?? []).map((x) => [x.specId, x]));
+    for (const el of free.elements) {
+      const x = built.get(el.id);
+      if (!x) missing.push(`element ${el.id} (${el.name}) has no body`);
+      else if (!(x.volumeM3 > 1e-9))
+        missing.push(`element ${el.id} (${el.name}) has no volume (fully cut away?)`);
+    }
+  }
   add(
     missing.length
       ? { check: "requiredObjects", severity: "error", message: `missing: ${missing.join(", ")}` }
       : {
           check: "requiredObjects",
           severity: "info",
-          message: `project, site, building, ${m.storeys.length} storey(s), ${m.counts.IfcWall} walls, slab, roof and one IfcSpace per room present`,
+          message: free
+            ? `project, site, building, ${m.storeys.length} level(s), all ${free.elements.length} authored elements with solid bodies and one IfcSpace per space present`
+            : `project, site, building, ${m.storeys.length} storey(s), ${m.counts.IfcWall} walls, slab, roof and one IfcSpace per room present`,
         },
   );
 
@@ -210,11 +234,17 @@ export function validateBuilding(input: BuildingValidationInput): DesignValidati
   );
 
   const outside: string[] = [];
+  // Free-form: curved surfaces are tessellated within 5 mm and cuts may remove material, so the
+  // built extent must lie within the authored envelope (2 cm), not match it exactly.
+  const tolB = free ? Math.max(tolL, 0.02) : tolL;
   for (let i = 0; i < 3; i++) {
     const axis = "xyz"[i];
+    const lo = m.bboxMinM[i] ?? NaN;
+    const hi = m.bboxMaxM[i] ?? NaN;
     if (
-      Math.abs((m.bboxMinM[i] ?? NaN) - e.bbox.min[i]!) > tolL ||
-      Math.abs((m.bboxMaxM[i] ?? NaN) - e.bbox.max[i]!) > tolL
+      free
+        ? !(lo >= e.bbox.min[i]! - tolB && hi <= e.bbox.max[i]! + tolB && hi > lo)
+        : Math.abs(lo - e.bbox.min[i]!) > tolL || Math.abs(hi - e.bbox.max[i]!) > tolL
     )
       outside.push(
         `${axis}: ${fmt(m.bboxMinM[i] ?? NaN)}…${fmt(m.bboxMaxM[i] ?? NaN)} m, expected ${fmt(e.bbox.min[i]!)}…${fmt(e.bbox.max[i]!)} m`,
@@ -230,8 +260,9 @@ export function validateBuilding(input: BuildingValidationInput): DesignValidati
       : {
           check: "designBoundary",
           severity: "info",
-          message:
-            "everything built lies exactly within the specified envelope (walls, slab, roof and overhang)",
+          message: free
+            ? "everything built lies within the authored envelope of its elements"
+            : "everything built lies exactly within the specified envelope (walls, slab, roof and overhang)",
           expected: [...e.bbox.min, ...e.bbox.max],
           actual: [...m.bboxMinM, ...m.bboxMaxM],
         },
@@ -276,8 +307,9 @@ export function validateBuilding(input: BuildingValidationInput): DesignValidati
   add({
     check: "componentInterference",
     severity: "info",
-    message:
-      "walls meet at junctions by construction; room overlap and opening containment are checked instead",
+    message: free
+      ? "free-form elements are authored individually; space overlap, opening containment and element bodies are checked instead"
+      : "walls meet at junctions by construction; room overlap and opening containment are checked instead",
   });
   for (const x of input.exports) add(exportFinding(x));
 

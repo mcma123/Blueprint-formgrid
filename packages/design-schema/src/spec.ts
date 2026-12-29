@@ -149,6 +149,11 @@ export const componentSchema = z.object({
       fileName: z.string().min(1).max(200),
     })
     .optional(),
+  /**
+   * Free-form parts (Phase 9, type "form"): the authored operations, in the spec's units;
+   * checked by the resolver (form-part.ts).
+   */
+  form: z.object({ operations: z.array(z.unknown()).min(1).max(60) }).optional(),
   quantity: z.number().int().positive().default(1),
   /**
    * Where the part sits in an assembly (Phase 4), in the spec's units: its local origin is moved

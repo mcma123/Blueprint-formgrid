@@ -4,10 +4,14 @@
  */
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { parseBuildingSpecification, type AgentTurnRequest } from "@formgrid/design-schema";
+import {
+  parseBuildingSpecification,
+  parseFormBuilding,
+  type AgentTurnRequest,
+} from "@formgrid/design-schema";
 import {
   createAgentServer,
-  MAX_MODEL_CALLS,
+  MAX_ARCHITECT_MODEL_CALLS,
   runArchitectTurn,
   type BuildingDraft,
 } from "../src/index.js";
@@ -28,6 +32,7 @@ const house: BuildingDraft = {
   kind: "specification",
   summary: "A single-storey three-bedroom house with a double garage.",
   questions: [],
+  formJson: null,
   programme: {
     name: "Three-bedroom modern house",
     rooms: [
@@ -102,7 +107,7 @@ describe("runArchitectTurn", () => {
       calls++;
       return { ...house, programme: { ...house.programme!, rooms: [] } };
     });
-    expect(calls).toBe(MAX_MODEL_CALLS);
+    expect(calls).toBe(MAX_ARCHITECT_MODEL_CALLS);
     expect(r).toMatchObject({ kind: "error", code: "SPEC_REPAIR_FAILED" });
   });
 
@@ -120,6 +125,118 @@ describe("runArchitectTurn", () => {
         throw new Error("rate limited");
       }),
     ).toMatchObject({ kind: "error", code: "MODEL_CALL_FAILED" });
+  });
+});
+
+const circle = (r: number) => ({ shape: "circle", center: [0, 0], radius: r });
+const rotunda = {
+  name: "Rotunda",
+  building: {
+    levels: [{ id: "L0", name: "Ground", elevation: 0, height: 4 }],
+    elements: [
+      {
+        id: "S0",
+        role: "slab",
+        level: "L0",
+        geometry: { type: "extrusion", outline: circle(8.15), base: -0.2, height: 0.2 },
+      },
+      {
+        id: "W1",
+        role: "wall",
+        level: "L0",
+        geometry: {
+          type: "wall",
+          thickness: 0.3,
+          height: 4,
+          path: {
+            start: [8, 0],
+            segments: [
+              { type: "arc", through: [0, 8], to: [-8, 0] },
+              { type: "arc", through: [0, -8], to: [8, 0] },
+            ],
+          },
+        },
+      },
+      {
+        id: "R1",
+        role: "roof",
+        level: "L0",
+        geometry: { type: "dome", center: [0, 0], base: 4, radius: 8.15, rise: 5, thickness: 0.15 },
+        cuts: [{ type: "extrusion", outline: circle(1), base: 8, height: 2 }],
+      },
+    ],
+    spaces: [{ id: "H", name: "Hall", type: "hall", level: "L0", outline: circle(7.85) }],
+    openings: [{ id: "D1", kind: "door", host: "W1", distance: 1, width: 1.2, height: 2.4 }],
+  },
+};
+const formDraft: BuildingDraft = {
+  ...house,
+  kind: "form",
+  summary: "A round hall under a dome with an oculus.",
+  programme: null,
+  formJson: JSON.stringify(rotunda),
+  requirements: ["cylindrical building with a dome"],
+  assumptions: ["dome rise 5 m"],
+};
+
+describe("free-form buildings (Phase 9)", () => {
+  it("validates an authored building: curved walls, a dome with a cut, an opening on an arc", async () => {
+    const r = await runArchitectTurn(req, async () => formDraft);
+    expect(r.kind).toBe("specification");
+    if (r.kind !== "specification") return;
+    const p = parseFormBuilding(r.spec);
+    expect(p.ok).toBe(true);
+    if (!p.ok) return;
+    expect(p.spec.building.elements.map((e) => e.geometry.type)).toEqual([
+      "extrusion",
+      "wall",
+      "dome",
+    ]);
+    expect(p.spec.requirements).toEqual(["cylindrical building with a dome"]);
+    expect(r.summary).not.toContain("Layout:");
+  });
+
+  it("sends validation issues and the previous draft back, then accepts the fix", async () => {
+    const prompts: string[] = [];
+    const bad = structuredClone(rotunda);
+    bad.building.openings[0]!.distance = 1000; // beyond the wall's length
+    const r = await runArchitectTurn(req, async (prompt) => {
+      prompts.push(prompt);
+      return prompts.length === 1 ? { ...formDraft, formJson: JSON.stringify(bad) } : formDraft;
+    });
+    expect(r.kind).toBe("specification");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("does not fit its");
+    expect(prompts[1]).toContain("<previous_draft>");
+  });
+
+  it("reports invalid JSON and unknown references as issues, never as a build", async () => {
+    let calls = 0;
+    const r = await runArchitectTurn(req, async () => {
+      calls++;
+      return calls === 1
+        ? { ...formDraft, formJson: "{not json" }
+        : {
+            ...formDraft,
+            formJson: JSON.stringify({
+              ...rotunda,
+              building: {
+                ...rotunda.building,
+                openings: [
+                  { id: "D9", kind: "door", host: "nope", distance: 1, width: 1, height: 2 },
+                ],
+              },
+            }),
+          };
+    });
+    expect(calls).toBe(MAX_ARCHITECT_MODEL_CALLS);
+    expect(r).toMatchObject({ kind: "error", code: "SPEC_REPAIR_FAILED" });
+    if (r.kind === "error") expect(r.message).toContain("is not a wall element");
+  });
+
+  it("treats a mislabelled draft that carries formJson as free-form", async () => {
+    const r = await runArchitectTurn(req, async () => ({ ...formDraft, kind: "unsupported" }));
+    expect(r.kind).toBe("specification");
   });
 });
 

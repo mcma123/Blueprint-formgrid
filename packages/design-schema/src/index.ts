@@ -9,4 +9,6 @@ export * from "./agent-protocol.js";
 export * from "./edit.js";
 export * from "./building.js";
 export * from "./building-edit.js";
+export * from "./building-form.js";
+export * from "./form-part.js";
 export * from "./programme.js";

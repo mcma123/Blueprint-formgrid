@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { DesignSpecification } from "./spec.js";
 import { toMillimetres, type LengthUnit } from "./units.js";
+import { formPartRecipeSchema, scaleFormOperations } from "./form-part.js";
 
 /**
  * Mechanical component recipes (Phase 1).
@@ -23,6 +24,8 @@ export const MECHANICAL_COMPONENT_TYPES = [
   "taper",
   "bentRod",
   "imported",
+  /** Phase 9: free-form, authored operation by operation (form-part.ts). */
+  "form",
 ] as const;
 export type MechanicalComponentType = (typeof MECHANICAL_COMPONENT_TYPES)[number];
 
@@ -234,6 +237,7 @@ export const mechanicalRecipeSchema = z.union([
   taperRecipeSchema,
   bentRodRecipeSchema,
   importedRecipeSchema,
+  formPartRecipeSchema,
 ]);
 export type MechanicalRecipe = z.infer<typeof mechanicalRecipeSchema>;
 
@@ -247,6 +251,7 @@ const RECIPE_SCHEMAS = {
   taper: taperRecipeSchema,
   bentRod: bentRodRecipeSchema,
   imported: importedRecipeSchema,
+  form: formPartRecipeSchema,
 } as const satisfies Record<MechanicalComponentType, z.ZodType>;
 export type EnclosureRecipe = z.infer<typeof enclosureRecipeSchema>;
 
@@ -329,6 +334,10 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
       });
       return;
     }
+    if (c.type === "form" && !c.form) {
+      issues.push({ path: `components.${i}.form`, message: "a form part needs its operations" });
+      return;
+    }
     if (c.type !== "imported" && c.source) {
       issues.push({
         path: `components.${i}.source`,
@@ -365,6 +374,12 @@ export function resolveMechanicalComponents(spec: DesignSpecification): ResolveR
         break;
       case "cylinder":
         raw = { type: "cylinder", diameter: L("diameter"), height: L("height") };
+        break;
+      case "form":
+        raw = {
+          type: "form",
+          operations: scaleFormOperations(c.form?.operations, toMillimetres(1, spec.units)),
+        };
         break;
       case "imported":
         raw = {

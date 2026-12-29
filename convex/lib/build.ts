@@ -1,6 +1,6 @@
 import {
-  parseBuildingSpecification,
-  type BuildingSpecification,
+  parseAnyBuilding,
+  type AnyBuildingSpecification,
   diffSpecifications,
   hasBlockingQuestions,
   parseDesignSpecification,
@@ -157,7 +157,7 @@ export async function enqueueBuildingBuild(
   ctx: MutationCtx,
   args: {
     project: Doc<"projects">;
-    spec: BuildingSpecification;
+    spec: AnyBuildingSpecification;
     source: "agent" | "manual";
     messageId?: Id<"messages">;
     /** The user who asked for it: metered and rate-limited (5.4.2–3). */
@@ -169,7 +169,7 @@ export async function enqueueBuildingBuild(
   if (project.currentRevisionId) {
     const rev = await ctx.db.get(project.currentRevisionId);
     const parentDoc = rev ? await ctx.db.get(rev.specificationId) : null;
-    const parent = parentDoc ? parseBuildingSpecification(parentDoc.spec) : null;
+    const parent = parentDoc ? parseAnyBuilding(parentDoc.spec) : null;
     if (parent?.ok && JSON.stringify(parent.spec) === JSON.stringify(spec))
       throw appError(
         "NO_CHANGE",
@@ -189,7 +189,7 @@ async function queueJob(
   ctx: MutationCtx,
   args: {
     project: Doc<"projects">;
-    spec: DesignSpecification | BuildingSpecification;
+    spec: DesignSpecification | AnyBuildingSpecification;
     source: "agent" | "manual";
     messageId?: Id<"messages">;
     /** The user who asked for it: metered and rate-limited (5.4.2–3). */

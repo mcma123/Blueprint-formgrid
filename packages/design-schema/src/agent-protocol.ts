@@ -19,6 +19,11 @@ export const agentTurnRequestSchema = z.object({
   projectName: z.string(),
   category: z.string(),
   history: z.array(agentHistoryMessageSchema).max(60),
+  /**
+   * Phase 9: a follow-up turn after a build finished. The engine's report is the last system
+   * message; the agent tells the user what was built or corrects the design.
+   */
+  review: z.boolean().optional(),
   /** The specification of the current revision, when there is one: modifications start from it. */
   currentSpec: z.unknown().optional(),
   /** Train mode (7.3.3): the user's confirmed recreations, as reference for buildings. */

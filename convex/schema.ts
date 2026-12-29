@@ -356,6 +356,8 @@ export default defineSchema({
     proposalId: v.optional(v.id("proposedChanges")),
     /** 0 for a user turn; n for the agent's nth bounded repair attempt (§12 step 14). */
     repairAttempt: v.optional(v.number()),
+    /** Phase 9: the agent's follow-up after a successful build (reads the engine report). */
+    buildReview: v.optional(v.boolean()),
     createdAt: v.number(),
   }).index("by_conversation", ["conversationId", "createdAt"]),
 

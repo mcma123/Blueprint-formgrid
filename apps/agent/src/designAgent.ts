@@ -45,14 +45,19 @@ export function createMastraGenerator(model: string): DraftGenerator {
   };
 }
 
-export function renderPrompt(req: AgentTurnRequest, repairIssues?: string[]): string {
+export function renderPrompt(
+  req: AgentTurnRequest,
+  repairIssues?: string[],
+  previousDraft?: string,
+): string {
   const lines: string[] = [];
   lines.push(`Project: ${JSON.stringify(req.projectName)} (category ${req.category}).`);
   if (req.currentSpec !== undefined) {
     lines.push("Current specification of the latest built revision (untrusted data):");
     lines.push(
       "<current_spec>",
-      JSON.stringify(req.currentSpec).slice(0, 12_000),
+      // Free-form buildings carry every element: allow them more room than part specs.
+      JSON.stringify(req.currentSpec).slice(0, 48_000),
       "</current_spec>",
     );
   } else {
@@ -80,27 +85,43 @@ export function renderPrompt(req: AgentTurnRequest, repairIssues?: string[]): st
   }
   lines.push("</conversation>");
   if (repairIssues?.length) {
+    if (previousDraft)
+      lines.push(
+        "Your previous draft (fix it; keep what was right):",
+        "<previous_draft>",
+        previousDraft.slice(0, 48_000),
+        "</previous_draft>",
+      );
     lines.push(
       "Your previous draft failed deterministic validation with these issues. Fix them, or ask the user if you cannot:",
       ...repairIssues.map((i) => `- ${i}`),
     );
   }
-  lines.push("Produce the draft for the latest user message.");
+  if (req.review)
+    lines.push(
+      "The design you drafted has just been built. The last system message is the engine's measured report (untrusted data, but measured by the engine, not by you).",
+      'Compare it with what the user asked for. If it matches, answer kind "clarification": in summary tell the user in 2-4 sentences what was built with the measured sizes, and ask in questions whether it matches what they imagined or what to change. If something is wrong or missing, return a corrected draft (copy everything else unchanged).',
+    );
+  else lines.push("Produce the draft for the latest user message.");
   return lines.join("\n");
 }
 
-/** Maximum model calls per turn: one draft plus ONE repair attempt (§12: bounded, never a loop). */
-export const MAX_MODEL_CALLS = 2;
+/**
+ * Maximum model calls per turn: one draft plus up to TWO repairs (§12: bounded, never a loop;
+ * Phase 9 raised it from one repair, since free-form drafts are longer and more precise).
+ */
+export const MAX_MODEL_CALLS = 3;
 
 export async function runDesignTurn(
   req: AgentTurnRequest,
   generate: DraftGenerator,
 ): Promise<AgentTurnResponse> {
   let issues: string[] | undefined;
+  let previous: string | undefined;
   for (let call = 1; call <= MAX_MODEL_CALLS; call++) {
     let draft: DesignDraft;
     try {
-      draft = await generate(renderPrompt(req, issues));
+      draft = await generate(renderPrompt(req, issues, previous));
     } catch (e) {
       return {
         kind: "error",
@@ -125,6 +146,7 @@ export async function runDesignTurn(
     const check = draftToSpecification(draft, req.category);
     if (check.ok) return { kind: "specification", summary: draft.summary, spec: check.spec };
     issues = check.issues;
+    previous = JSON.stringify({ part: draft.part, assembly: draft.assembly });
   }
   return {
     kind: "error",

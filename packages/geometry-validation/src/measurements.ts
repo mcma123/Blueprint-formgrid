@@ -35,6 +35,11 @@ export interface ExpectedGeometry {
   volumeMm3: number;
   bodyCount: number;
   holes?: { x: number; y: number; diameter: number }[];
+  /**
+   * Free-form parts (Phase 9): bboxMin/bboxMax is the envelope of the added material (the part
+   * must lie within it) and there is no analytic volume (it must be positive).
+   */
+  freeForm?: boolean;
 }
 
 /** A cylindrical face the engine reports (body_topology, faces: "cylinders"). */
@@ -86,34 +91,62 @@ export function validateMeasurements(
   if (bodies.length > 0) {
     const min = [0, 1, 2].map((i) => Math.min(...bodies.map((b) => b.bbox.min[i]!)));
     const max = [0, 1, 2].map((i) => Math.max(...bodies.map((b) => b.bbox.max[i]!)));
-    AXES.forEach((axis, i) => {
-      const expSize = expected.bboxMax[i]! - expected.bboxMin[i]!;
-      const actSize = max[i]! - min[i]!;
-      const ok =
-        Math.abs(expSize - actSize) <= lenTol && Math.abs(expected.bboxMin[i]! - min[i]!) <= lenTol;
-      findings.push({
-        check: `dimension${axis}`,
-        severity: ok ? "info" : "error",
-        message: ok
-          ? `${axis} size ${round(actSize)} mm matches the specification`
-          : `${axis} size is ${round(actSize)} mm (from ${round(min[i]!)}), the specification asks for ${round(expSize)} mm (from ${round(expected.bboxMin[i]!)})`,
-        expected: round(expSize),
-        actual: round(actSize),
+    if (expected.freeForm) {
+      AXES.forEach((axis, i) => {
+        const ok =
+          min[i]! >= expected.bboxMin[i]! - lenTol - 1e-6 * Math.abs(expected.bboxMin[i]!) &&
+          max[i]! <= expected.bboxMax[i]! + lenTol + 1e-6 * Math.abs(expected.bboxMax[i]!);
+        findings.push({
+          check: `dimension${axis}`,
+          severity: ok ? "info" : "error",
+          message: ok
+            ? `${axis} extent ${round(min[i]!)}…${round(max[i]!)} mm lies within the authored shape`
+            : `${axis} extent ${round(min[i]!)}…${round(max[i]!)} mm goes outside the authored shape (${round(expected.bboxMin[i]!)}…${round(expected.bboxMax[i]!)} mm)`,
+          expected: [round(expected.bboxMin[i]!), round(expected.bboxMax[i]!)],
+          actual: [round(min[i]!), round(max[i]!)],
+        });
       });
-    });
+      const volume = bodies.reduce((s, b) => s + b.volume_mm3, 0);
+      findings.push({
+        check: "volume",
+        severity: volume > 0 ? "info" : "error",
+        message:
+          volume > 0
+            ? `volume ${round(volume)} mm³ measured by the engine (free-form: no analytic value to compare)`
+            : "the part has no volume",
+        actual: round(volume),
+      });
+    } else {
+      AXES.forEach((axis, i) => {
+        const expSize = expected.bboxMax[i]! - expected.bboxMin[i]!;
+        const actSize = max[i]! - min[i]!;
+        const ok =
+          Math.abs(expSize - actSize) <= lenTol &&
+          Math.abs(expected.bboxMin[i]! - min[i]!) <= lenTol;
+        findings.push({
+          check: `dimension${axis}`,
+          severity: ok ? "info" : "error",
+          message: ok
+            ? `${axis} size ${round(actSize)} mm matches the specification`
+            : `${axis} size is ${round(actSize)} mm (from ${round(min[i]!)}), the specification asks for ${round(expSize)} mm (from ${round(expected.bboxMin[i]!)})`,
+          expected: round(expSize),
+          actual: round(actSize),
+        });
+      });
 
-    const volume = bodies.reduce((s, b) => s + b.volume_mm3, 0);
-    const rel = Math.abs(volume - expected.volumeMm3) / Math.max(expected.volumeMm3, 1e-9);
-    findings.push({
-      check: "volume",
-      severity: rel <= volTol ? "info" : "error",
-      message:
-        rel <= volTol
-          ? `volume ${round(volume)} mm³ matches the analytic value`
-          : `volume is ${round(volume)} mm³, the analytic value is ${round(expected.volumeMm3)} mm³ (${(rel * 100).toFixed(4)} % off)`,
-      expected: round(expected.volumeMm3),
-      actual: round(volume),
-    });
+      const volume = bodies.reduce((s, b) => s + b.volume_mm3, 0);
+      const rel = Math.abs(volume - expected.volumeMm3) / Math.max(expected.volumeMm3, 1e-9);
+      findings.push({
+        check: "volume",
+        severity: rel <= volTol ? "info" : "error",
+        message:
+          rel <= volTol
+            ? `volume ${round(volume)} mm³ matches the analytic value`
+            : `volume is ${round(volume)} mm³, the analytic value is ${round(expected.volumeMm3)} mm³ (${(rel * 100).toFixed(4)} % off)`,
+        expected: round(expected.volumeMm3),
+        actual: round(volume),
+      });
+    }
   }
 
   if (expected.holes?.length) {

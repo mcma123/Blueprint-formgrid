@@ -54,6 +54,7 @@ const piDraft: DesignDraft = {
     innerDiameter: null,
     chamferSize: null,
     cornerRadius: null,
+    formJson: null,
     material: null,
   },
   assemblyName: null,
@@ -268,6 +269,7 @@ describe("assemblies in drafts (Phase 4)", () => {
       width: null,
       height: 50,
       diameter: 20,
+      formJson: null,
       material: null,
     };
     const r = draftToSpecification(

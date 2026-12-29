@@ -7,6 +7,7 @@ import {
   deleteOpening,
   deleteRoom,
   moveRoom,
+  isFormBuilding,
   parseBuildingSpecification,
   resizeRoom,
   ROOM_TYPES,
@@ -66,6 +67,14 @@ export function PlanEditor({
       : null;
     return r?.ok ? r.spec : null;
   }, [revision.specification]);
+  if (!base && isFormBuilding(revision.specification?.spec))
+    return (
+      <p className="p-6 text-[13px] text-[var(--ws-muted)]">
+        This is a free-form building: its walls, domes and other elements were authored
+        individually, so the room plan editor does not apply. Edit it through the chat: tell the
+        agent what to change and the engine rebuilds and re-measures it.
+      </p>
+    );
   if (!base)
     return (
       <p className="p-6 text-[13px] text-[var(--ws-muted)]">

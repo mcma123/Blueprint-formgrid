@@ -37,22 +37,37 @@ def run_build(spec_path: Path, out: Path, revision: int) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     raw = json.loads(spec_path.read_text(encoding="utf-8"))
     t0 = time.perf_counter()
-    b = parse(raw)
-    built = build(b)
+    form = isinstance(raw, dict) and raw.get("schemaVersion") == "2.0"
+    if form:
+        from .form_build import build_form
+        from .form_geom import FormError
+
+        try:
+            built = build_form(raw)
+        except FormError as e:
+            raise SpecError(str(e)) from e
+        b = None
+        levels = [(lv["id"], str(lv["name"]), float(lv.get("elevation", 0)), float(lv["height"])) for lv in raw["building"]["levels"]]
+        project_name = str(raw.get("name", "Building"))[:120]
+    else:
+        b = parse(raw)
+        built = build(b)
+        levels = [(s.id, s.name, s.elevation, s.height) for s in b.storeys]
+        project_name = b.project_name
     ifc_path = out / "building.ifc"
     built.file.write(str(ifc_path))
     t_build = time.perf_counter() - t0
 
     report, ms = measure(str(ifc_path))
-    info = SheetInfo(project=b.project_name, revision=revision, source=f"building.ifc · IfcOpenShell {report['ifcopenshellVersion']}")
+    info = SheetInfo(project=project_name, revision=revision, source=f"building.ifc · IfcOpenShell {report['ifcopenshellVersion']}")
     files = [{"kind": "ifc", "path": "building.ifc"}]
     write_glb(ms, str(out / "model.glb"))
     files.append({"kind": "glb", "path": "model.glb"})
     drawings = {"plans": []}
-    for s in b.storeys:
-        name = f"plan-{s.id}.svg"
-        meta = floor_plan(ms, s.name, s.elevation, s.height, report["spaces"], info, str(out / name))
-        drawings["plans"].append({"storey": s.name, "storeyId": s.id, "file": name, **meta})
+    for sid, sname, elev, height in levels:
+        name = f"plan-{sid}.svg"
+        meta = floor_plan(ms, sname, elev, height, report["spaces"], info, str(out / name))
+        drawings["plans"].append({"storey": sname, "storeyId": sid, "file": name, **meta})
         files.append({"kind": "plan_svg", "path": name})
     drawings["elevations"] = elevations(ms, info, str(out / "elevations.svg"))
     files.append({"kind": "elevations_svg", "path": "elevations.svg"})
